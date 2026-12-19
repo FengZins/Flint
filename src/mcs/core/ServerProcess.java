@@ -34,6 +34,7 @@ public class ServerProcess {
     private volatile Process process;
     private volatile BufferedWriter stdin;
     private volatile long startedAt;
+    private volatile String lastCmd = "";
 
     public State state() {
         return state;
@@ -99,6 +100,7 @@ public class ServerProcess {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(dir.toFile());
         pb.redirectErrorStream(true);
+        lastCmd = String.join(" ", cmd);
         Process p = pb.start();
         process = p;
         stdin = new BufferedWriter(new OutputStreamWriter(p.getOutputStream(), StandardCharsets.UTF_8));
@@ -154,9 +156,34 @@ public class ServerProcess {
                 if (hint != null) {
                     append("崩溃诊断：" + hint, Kind.SYSTEM);
                 }
+                if (code != 0) {
+                    writeErrorLog(code);
+                }
             }
         }
         notifyState(State.STOPPED, code);
+    }
+
+    /** 非正常退出时把完整命令、退出码与日志尾部写到数据目录，便于排查启动失败。 */
+    private void writeErrorLog(int code) {
+        try {
+            java.nio.file.Path f = mcs.App.dataDir().resolve("launch-error.log");
+            if (f.getParent() != null) {
+                java.nio.file.Files.createDirectories(f.getParent());
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("time=").append(java.time.LocalDateTime.now()).append('\n');
+            sb.append("cmd=").append(lastCmd).append('\n');
+            sb.append("exit=").append(code).append('\n');
+            synchronized (buffer) {
+                int from = Math.max(0, buffer.size() - 120);
+                for (int i = from; i < buffer.size(); i++) {
+                    sb.append(buffer.get(i).text()).append('\n');
+                }
+            }
+            java.nio.file.Files.writeString(f, sb.toString(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
     }
 
     /**
