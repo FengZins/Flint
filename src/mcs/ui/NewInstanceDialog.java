@@ -121,7 +121,6 @@ public class NewInstanceDialog extends JDialog {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent e) {
-                reveal.play(210, 0, 10);
             }
 
             @Override
@@ -463,7 +462,6 @@ public class NewInstanceDialog extends JDialog {
             renderSummary();
         }
         if (animate) {
-            deckReveal.play(200, dir * 14, 0);
         }
     }
 
@@ -873,7 +871,6 @@ public class NewInstanceDialog extends JDialog {
         progressBar.setValue(0);
         statusLabel.setForeground(Theme.TEXT);
         statusLabel.setText("准备中…");
-        deckReveal.play(200, 14, 0);
 
         new Thread(() -> {
             try {

@@ -188,11 +188,6 @@ public class MainFrame extends JFrame {
 
         addWindowListener(new WindowAdapter() {
             @Override
-            public void windowOpened(WindowEvent e) {
-                homeReveal.play(240, 0, 10);
-            }
-
-            @Override
             public void windowClosing(WindowEvent e) {
                 exitApp();
             }
@@ -323,8 +318,6 @@ public class MainFrame extends JFrame {
             }
             return;
         }
-        root.capture();
-        int direction = "home".equals(v) ? -1 : 1;
         view = v;
         current = null;
         rootCards.show(root, v);
@@ -334,18 +327,12 @@ public class MainFrame extends JFrame {
         } else if ("settings".equals(v)) {
             globalSettingsPanel.load();
         }
-        root.transition(210, direction * 14, 0);
     }
 
     private void selectInstance(Instance inst) {
         if (inst == null) {
             showView("home");
             return;
-        }
-        Instance prev = current;
-        boolean switching = !"instance".equals(view) || prev == null || !prev.id.equals(inst.id);
-        if (switching) {
-            root.capture();
         }
         current = inst;
         view = "instance";
@@ -362,9 +349,6 @@ public class MainFrame extends JFrame {
         refreshHeader();
         updateTabs();
         tabCards.show(tabPanel, tabName(activeTab));
-        if (switching) {
-            root.transition(210, 14, 0);
-        }
         SwingUtilities.invokeLater(() -> tabBar.moveTo(activeTab, false));
     }
 
@@ -389,8 +373,6 @@ public class MainFrame extends JFrame {
         if (idx == activeTab || current == null) {
             return;
         }
-        tabPanel.capture();
-        int previous = activeTab;
         activeTab = idx;
         updateTabs();
         tabCards.show(tabPanel, tabName(idx));
@@ -402,7 +384,6 @@ public class MainFrame extends JFrame {
             playersPanel.setActive(p != null && p.isActive());
         }
         tabBar.moveTo(idx, true);
-        tabPanel.transition(190, idx > previous ? 12 : -12, 0);
     }
 
     private void updateTabs() {
@@ -626,6 +607,12 @@ public class MainFrame extends JFrame {
             proc.start(java.launchExe(), dir, inst.minMemMb, inst.maxMemMb, inst.jvmArgs);
         } catch (Exception ex) {
             showError("启动失败：" + friendly(ex));
+            return;
+        }
+        // 启动后自动进入该实例的控制台，否则停在主页看不到启动过程
+        openInstanceInUi(inst);
+        if (current != null && current.id.equals(inst.id) && activeTab != 0) {
+            switchTab(0);
         }
     }
 

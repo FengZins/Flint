@@ -70,7 +70,6 @@ public final class TaskDialog {
         dlg.addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent e) {
-                reveal.play(200, 0, 8);
             }
 
             @Override

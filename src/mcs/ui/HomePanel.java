@@ -375,19 +375,11 @@ public class HomePanel extends JPanel {
      * 右侧展示面板：浅灰圆角大面板，居中展示选中实例的信息与操作。
      */
     private class PreviewPanel extends CrossFade {
-        private String shownId;
-        private boolean initialized;
-
         PreviewPanel() {
             super(new GridBagLayout());
         }
 
         void setInstance(Instance inst) {
-            String nextId = inst == null ? null : inst.id;
-            boolean changed = !java.util.Objects.equals(shownId, nextId);
-            if (initialized && changed) {
-                capture();
-            }
             removeAll();
             JPanel box = new JPanel();
             box.setOpaque(false);
@@ -468,12 +460,7 @@ public class HomePanel extends JPanel {
                 box.add(btns);
             }
             add(box);
-            shownId = nextId;
             revalidate();
-            if (initialized && changed) {
-                transition(200, 0, 8);
-            }
-            initialized = true;
         }
 
         @Override
