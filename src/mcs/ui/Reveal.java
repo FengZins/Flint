@@ -6,7 +6,6 @@ import java.awt.BorderLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.LayoutManager;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
 /** 真实透明度的内容入场，带短距离方向位移与轻微缩放。 */
@@ -29,7 +28,7 @@ public class Reveal extends JPanel {
     }
 
     public void play() {
-        play(300, 0, 10);
+        play(210, 0, 10);
     }
 
     public void play(int durationMs, int dy) {
@@ -87,13 +86,7 @@ public class Reveal extends JPanel {
         float p = Math.max(0f, Math.min(1f, progress));
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setComposite(AlphaComposite.SrcOver.derive(p));
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        double cx = getWidth() / 2.0;
-        double cy = getHeight() / 2.0;
-        double scale = 0.988 + 0.012 * p;
-        g2.translate(dx * (1 - p) + cx, dy * (1 - p) + cy);
-        g2.scale(scale, scale);
-        g2.drawImage(snapshot, (int) Math.round(-cx), (int) Math.round(-cy), null);
+        g2.drawImage(snapshot, Math.round(dx * (1 - p)), Math.round(dy * (1 - p)), null);
         g2.dispose();
     }
 }

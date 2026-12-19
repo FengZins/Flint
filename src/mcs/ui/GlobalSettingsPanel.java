@@ -37,7 +37,6 @@ public class GlobalSettingsPanel extends JPanel {
     private final JComboBox<String> fontCombo = new JComboBox<>(new String[]{"12", "13", "14", "15"});
     private final JLabel javaInfo = Ui.label(" ", 12, Font.PLAIN, Theme.TEXT2);
     private final JButton downloadJavaBtn = Ui.outline("下载 Java…", Icons.Kind.DOWNLOAD);
-    private final JTextField afdianField = new JTextField();
     private final JLabel dataDirLabel = Ui.label(" ", 12, Font.PLAIN, Theme.TEXT2);
     private final JButton openDataBtn = Ui.outline("打开数据目录", Icons.Kind.FOLDER);
     private final JButton saveBtn = Ui.primary("保存设置");
@@ -57,8 +56,6 @@ public class GlobalSettingsPanel extends JPanel {
         hintTimer.setRepeats(false);
 
         Ui.styleField(memField);
-        Ui.styleField(afdianField);
-        afdianField.setPreferredSize(new Dimension(360, 34));
         Ui.styleCombo(fontCombo);
         memField.setPreferredSize(new Dimension(140, 34));
 
@@ -135,23 +132,6 @@ public class GlobalSettingsPanel extends JPanel {
         dataRow.setMaximumSize(new Dimension(MAXW, 38));
         content.add(dataRow);
 
-        content.add(gap());
-
-        content.add(section("赞助"));
-        JPanel afdianRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        afdianRow.setOpaque(false);
-        afdianRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel afdianCaption = Ui.label("爱发电主页链接", 12, Font.PLAIN, Theme.TEXT2);
-        afdianCaption.setBorder(new EmptyBorder(0, 0, 0, 10));
-        afdianRow.add(afdianCaption);
-        afdianRow.add(afdianField);
-        afdianRow.setMaximumSize(new Dimension(MAXW, 36));
-        content.add(afdianRow);
-        content.add(Box.createVerticalStrut(5));
-        JLabel afdianHint = Ui.label("显示在「关于」页的爱发电链接，默认是作者主页，可改成你自己的。", 12, Font.PLAIN, Theme.TEXT3);
-        afdianHint.setAlignmentX(Component.LEFT_ALIGNMENT);
-        content.add(afdianHint);
-
         content.add(Box.createVerticalStrut(26));
         JPanel saveRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         saveRow.setOpaque(false);
@@ -203,7 +183,6 @@ public class GlobalSettingsPanel extends JPanel {
         tunaBox.setSelected(s.preferTunaJava);
         reduceMotionBox.setSelected(s.reduceMotion);
         fontCombo.setSelectedItem(String.valueOf(s.consoleFontSize));
-        afdianField.setText(s.afdianUrl == null ? "" : s.afdianUrl);
         dataDirLabel.setText(App.dataDir().toString());
         refreshJavaInfo();
         loading = false;
@@ -251,8 +230,6 @@ public class GlobalSettingsPanel extends JPanel {
         s.defaultMaxMemMb = mem;
         s.defaultAutoRestart = autoRestartBox.isSelected();
         s.confirmOnExit = confirmExitBox.isSelected();
-        String afdianText = afdianField.getText().trim();
-        s.afdianUrl = afdianText.isEmpty() ? mcs.App.AFDIAN_URL : afdianText;
         s.useBmcl = bmclBox.isSelected();
         s.preferTunaJava = tunaBox.isSelected();
         s.reduceMotion = reduceMotionBox.isSelected();

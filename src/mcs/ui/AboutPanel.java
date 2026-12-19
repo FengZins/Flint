@@ -268,11 +268,7 @@ public class AboutPanel extends JPanel {
     }
 
     private void openAfdian() {
-        String url = App.settings().afdianUrl;
-        if (url == null || url.isBlank()) {
-            url = App.AFDIAN_URL;
-        }
-        openUrl(url);
+        openUrl(App.AFDIAN_URL);
     }
 
     private void openUrl(String url) {

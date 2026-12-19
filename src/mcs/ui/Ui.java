@@ -279,7 +279,7 @@ public final class Ui {
             }
             double from = bar.getValue();
             double to = target[0];
-            running[0] = Anim.animate(260, Anim.EASE_OUT, p -> {
+            running[0] = Anim.animate(180, Anim.EASE_OUT, p -> {
                 bar.setValue((int) Math.round(from + (to - from) * p));
             }, () -> running[0] = null);
         });
@@ -375,7 +375,7 @@ public final class Ui {
             }
             float fromActive = activeA;
             float fromHover = hoverA;
-            anim = Anim.animate(220, Anim.STANDARD, p -> {
+            anim = Anim.animate(170, Anim.STANDARD, p -> {
                 activeA = (float) (fromActive + (targetActive - fromActive) * p);
                 hoverA = (float) (fromHover + (targetHover - fromHover) * p);
                 repaint();
@@ -495,7 +495,7 @@ public final class Ui {
             float fromActive = activeA;
             float targetHover = hover ? 1f : 0f;
             float targetActive = active ? 1f : 0f;
-            hoverAnim = Anim.animate(220, Anim.STANDARD, p -> {
+            hoverAnim = Anim.animate(170, Anim.STANDARD, p -> {
                 hoverA = (float) (fromHover + (targetHover - fromHover) * p);
                 activeA = (float) (fromActive + (targetActive - fromActive) * p);
                 repaint();

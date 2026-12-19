@@ -120,7 +120,7 @@ public class SoftButton extends JButton {
         Color fb = curBg == null ? CLEAR : curBg;
         Color fr = curBorder;
         Color ff = curFg == null ? fg : curFg;
-        anim = Anim.animate(180, Anim.STANDARD, p -> {
+        anim = Anim.animate(150, Anim.STANDARD, p -> {
             curBg = lerp(fb, tb, p);
             curFg = lerp(ff, tf, p);
             if (fr != null || tr != null) {
@@ -142,7 +142,7 @@ public class SoftButton extends JButton {
         }
         float fromHover = hoverA;
         float fromPress = pressA;
-        feedbackAnim = Anim.animate(targetPress > pressA ? 110 : 190, Anim.EASE_OUT, p -> {
+        feedbackAnim = Anim.animate(targetPress > pressA ? 120 : 160, Anim.EASE_OUT, p -> {
             hoverA = (float) (fromHover + (targetHover - fromHover) * p);
             pressA = (float) (fromPress + (targetPress - fromPress) * p);
             repaint();

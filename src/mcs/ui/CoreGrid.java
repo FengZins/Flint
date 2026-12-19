@@ -86,7 +86,7 @@ public class CoreGrid extends JComponent {
             hoverAnim.cancel();
         }
         float[] from = hoverA.clone();
-        hoverAnim = Anim.animate(180, Anim.EASE_OUT, p -> {
+        hoverAnim = Anim.animate(130, Anim.EASE_OUT, p -> {
             for (int i = 0; i < hoverA.length; i++) {
                 float target = i == hoverIndex && isEnabled() ? 1f : 0f;
                 hoverA[i] = (float) (from[i] + (target - from[i]) * p);
@@ -155,7 +155,7 @@ public class CoreGrid extends JComponent {
             return;
         }
         double sx = ix, sy = iy, sw = iw, sh = ih;
-        anim = Anim.animate(340, Anim.SPRING, p -> {
+        anim = Anim.animate(240, Anim.SPRING, p -> {
             ix = sx + (r.getX() - sx) * p;
             iy = sy + (r.getY() - sy) * p;
             iw = sw + (r.getWidth() - sw) * p;

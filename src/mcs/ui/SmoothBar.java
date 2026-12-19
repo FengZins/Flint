@@ -19,7 +19,7 @@ public class SmoothBar extends JProgressBar {
         if (anim != null) {
             anim.cancel();
         }
-        anim = Anim.animate(220, Anim.EASE_OUT, p -> {
+        anim = Anim.animate(180, Anim.EASE_OUT, p -> {
             shown = from + (target - from) * p;
             super.setValue((int) Math.round(shown));
         });

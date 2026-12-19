@@ -218,7 +218,7 @@ public class UiHarness {
             SwingUtilities.invokeAndWait(() -> clickComponent(navSettings));
             Thread.sleep(750);
             check("global settings page shown", findButton(frame, "保存设置") != null);
-            check("settings has sponsor field", hasLabel(frame, "赞助") && hasLabel(frame, "爱发电主页链接"));
+            check("settings has no sponsor field", !hasLabel(frame, "赞助") && !hasLabel(frame, "爱发电主页链接"));
             shotWindow("ui-13-global-settings", frame);
             // 下载 Java 选择框：点 X 应能关闭
             JButton dl = findButton(frame, "下载 Java…");

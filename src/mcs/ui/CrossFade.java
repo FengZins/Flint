@@ -6,7 +6,6 @@ import java.awt.CardLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.LayoutManager;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
 /** 双快照交叉过渡：旧内容退出与新内容进入同时进行，切换期间不影响布局尺寸。 */
@@ -99,25 +98,19 @@ public class CrossFade extends JPanel {
         }
         float p = Math.max(0f, Math.min(1f, progress));
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        drawFrame(g2, oldImage, 1f - p,
-                -enterX * 0.32f * p, -enterY * 0.32f * p, 1f - 0.004f * p);
-        drawFrame(g2, newImage, p,
-                enterX * (1f - p), enterY * (1f - p), 0.992f + 0.008f * p);
+        drawFrame(g2, oldImage, 1f - p, -enterX * 0.3f * p, -enterY * 0.3f * p);
+        drawFrame(g2, newImage, p, enterX * (1f - p), enterY * (1f - p));
         g2.dispose();
     }
 
-    private void drawFrame(Graphics2D g, BufferedImage img, float alpha, float x, float y, float scale) {
+    /** 只做透明度 + 整数平移，不做逐帧缩放（缩放需要双线性插值，代价高会掉帧）。 */
+    private void drawFrame(Graphics2D g, BufferedImage img, float alpha, float x, float y) {
         if (alpha <= 0.002f) {
             return;
         }
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, alpha)));
-        double cx = getWidth() / 2.0;
-        double cy = getHeight() / 2.0;
-        g2.translate(x + cx, y + cy);
-        g2.scale(scale, scale);
-        g2.drawImage(img, (int) Math.round(-cx), (int) Math.round(-cy), null);
+        g2.drawImage(img, Math.round(x), Math.round(y), null);
         g2.dispose();
     }
 }

@@ -189,7 +189,7 @@ public class MainFrame extends JFrame {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent e) {
-                homeReveal.play(420, 0, 12);
+                homeReveal.play(240, 0, 10);
             }
 
             @Override
@@ -334,7 +334,7 @@ public class MainFrame extends JFrame {
         } else if ("settings".equals(v)) {
             globalSettingsPanel.load();
         }
-        root.transition(300, direction * 18, 0);
+        root.transition(210, direction * 14, 0);
     }
 
     private void selectInstance(Instance inst) {
@@ -363,7 +363,7 @@ public class MainFrame extends JFrame {
         updateTabs();
         tabCards.show(tabPanel, tabName(activeTab));
         if (switching) {
-            root.transition(300, 20, 0);
+            root.transition(210, 14, 0);
         }
         SwingUtilities.invokeLater(() -> tabBar.moveTo(activeTab, false));
     }
@@ -402,7 +402,7 @@ public class MainFrame extends JFrame {
             playersPanel.setActive(p != null && p.isActive());
         }
         tabBar.moveTo(idx, true);
-        tabPanel.transition(260, idx > previous ? 16 : -16, 0);
+        tabPanel.transition(190, idx > previous ? 12 : -12, 0);
     }
 
     private void updateTabs() {
@@ -1117,7 +1117,7 @@ public class MainFrame extends JFrame {
             if (anim != null) {
                 anim.cancel();
             }
-            anim = Anim.animate(280, Anim.STANDARD, p -> {
+            anim = Anim.animate(190, Anim.STANDARD, p -> {
                 ux = (float) (sx + (tx - sx) * p);
                 uw = (float) (sw + (tW - sw) * p);
                 repaint();
@@ -1180,7 +1180,7 @@ public class MainFrame extends JFrame {
             if (anim != null) {
                 anim.cancel();
             }
-            anim = Anim.animate(280, Anim.STANDARD, p -> {
+            anim = Anim.animate(190, Anim.STANDARD, p -> {
                 ux = (float) (sx + (tx - sx) * p);
                 uw = (float) (sw + (tw - sw) * p);
                 repaint();

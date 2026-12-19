@@ -94,7 +94,7 @@ public final class Dialogs {
         dlg.addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent e) {
-                reveal.play(260, 0, 8);
+                reveal.play(200, 0, 8);
             }
         });
         dlg.pack();
@@ -150,7 +150,7 @@ public final class Dialogs {
         dlg.addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent e) {
-                reveal.play(260, 0, 8);
+                reveal.play(200, 0, 8);
                 javax.swing.SwingUtilities.invokeLater(field::requestFocusInWindow);
             }
         });
@@ -205,7 +205,7 @@ public final class Dialogs {
         dlg.addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent e) {
-                reveal.play(260, 0, 8);
+                reveal.play(200, 0, 8);
             }
         });
         dlg.pack();

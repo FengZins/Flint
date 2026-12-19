@@ -219,7 +219,7 @@ public class HomePanel extends JPanel {
                 hoverAnim.cancel();
             }
             float from = hoverA;
-            hoverAnim = Anim.animate(180, Anim.EASE_OUT, p -> {
+            hoverAnim = Anim.animate(130, Anim.EASE_OUT, p -> {
                 hoverA = (float) (from + (target - from) * p);
                 repaint();
             });
@@ -234,7 +234,7 @@ public class HomePanel extends JPanel {
                 selAnim.cancel();
             }
             float from = selA;
-            selAnim = Anim.animate(240, Anim.STANDARD, p -> {
+            selAnim = Anim.animate(180, Anim.STANDARD, p -> {
                 selA = (float) (from + (target - from) * p);
                 repaint();
             });
@@ -320,7 +320,7 @@ public class HomePanel extends JPanel {
                 hoverAnim.cancel();
             }
             float from = hoverA;
-            hoverAnim = Anim.animate(180, Anim.EASE_OUT, p -> {
+            hoverAnim = Anim.animate(130, Anim.EASE_OUT, p -> {
                 hoverA = (float) (from + (target - from) * p);
                 repaint();
             });
@@ -471,7 +471,7 @@ public class HomePanel extends JPanel {
             shownId = nextId;
             revalidate();
             if (initialized && changed) {
-                transition(280, 0, 9);
+                transition(200, 0, 8);
             }
             initialized = true;
         }
