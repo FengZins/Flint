@@ -7,9 +7,10 @@ import java.nio.file.Paths;
 
 public final class App {
     public static final String NAME = "Flint 弗林特";
-    public static final String VERSION = "0.9.0";
+    public static final String VERSION = "0.9.1";
     public static final String AUTHOR = "锋梓君";
     public static final String AFDIAN_URL = "https://ifdian.net/a/fengzimiao";
+    public static final String GITHUB_URL = "https://github.com/FengZins/Flint";
 
     private static Path dataDir;
     private static InstanceStore store;

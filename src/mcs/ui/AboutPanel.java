@@ -139,6 +139,32 @@ public class AboutPanel extends JPanel {
         content.add(support);
         content.add(Box.createVerticalStrut(10));
 
+        // ---- 开源仓库 ----
+        Ui.Card repo = new Ui.Card(new BorderLayout(12, 0));
+        repo.setBorder(new EmptyBorder(14, 16, 14, 14));
+        repo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        repo.setMaximumSize(new Dimension(MAXW, 82));
+        JPanel rMid = new JPanel();
+        rMid.setOpaque(false);
+        rMid.setLayout(new BoxLayout(rMid, BoxLayout.Y_AXIS));
+        JLabel rName = Ui.label("GitHub · FengZins/Flint", 14, Font.BOLD, Theme.INK);
+        rName.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel rDesc = Ui.label("MIT 协议开源，欢迎 Star、提 Issue 和反馈问题。", 12, Font.PLAIN, Theme.TEXT2);
+        rDesc.setAlignmentX(Component.LEFT_ALIGNMENT);
+        rMid.add(rName);
+        rMid.add(Box.createVerticalStrut(4));
+        rMid.add(rDesc);
+        repo.add(rMid, BorderLayout.CENTER);
+        JButton repoBtn = Ui.ghost("打开仓库", Icons.Kind.WORLD);
+        repoBtn.addActionListener(e -> openUrl(App.GITHUB_URL));
+        JPanel rRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        rRight.setOpaque(false);
+        rRight.add(repoBtn);
+        repo.add(rRight, BorderLayout.EAST);
+        content.add(sectionLabel("开源仓库"));
+        content.add(repo);
+        content.add(Box.createVerticalStrut(10));
+
         // ---- 依赖与组件（可展开） ----
         Ui.Card deps = new Ui.Card(new BorderLayout());
         deps.setBorder(new EmptyBorder(14, 16, 14, 16));
@@ -246,6 +272,10 @@ public class AboutPanel extends JPanel {
         if (url == null || url.isBlank()) {
             url = App.AFDIAN_URL;
         }
+        openUrl(url);
+    }
+
+    private void openUrl(String url) {
         try {
             Desktop.getDesktop().browse(new URI(url));
         } catch (Exception ex) {

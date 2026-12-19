@@ -4,6 +4,8 @@
 
 由 [锋梓君](https://ifdian.net/a/fengzimiao) 开发。
 
+GitHub 仓库：https://github.com/FengZins/Flint
+
 ## 功能
 
 - **8 种服务端核心**：Vanilla、Paper、Purpur、Folia、Leaves、Spigot、Bukkit、Fabric，支持一键下载安装
