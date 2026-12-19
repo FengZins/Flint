@@ -24,6 +24,9 @@ public class AppSettings {
     public boolean reduceMotion = false;
     public boolean confirmOnExit = true;
     public String afdianUrl = mcs.App.AFDIAN_URL;
+    public String flintNodeAddr = "";
+    public int flintNodePort = 7000;
+    public String flintNodeToken = "";
 
     public static synchronized AppSettings get() {
         if (instance == null) {
@@ -58,6 +61,9 @@ public class AppSettings {
         if (afdianUrl.isEmpty()) {
             afdianUrl = mcs.App.AFDIAN_URL;
         }
+        flintNodeAddr = p.getProperty("flintNodeAddr", "").trim();
+        flintNodePort = parseInt(p.getProperty("flintNodePort"), 7000);
+        flintNodeToken = p.getProperty("flintNodeToken", "").trim();
         if (consoleFontSize < 11 || consoleFontSize > 18) {
             consoleFontSize = 13;
         }
@@ -76,6 +82,9 @@ public class AppSettings {
         p.setProperty("reduceMotion", String.valueOf(reduceMotion));
         p.setProperty("confirmOnExit", String.valueOf(confirmOnExit));
         p.setProperty("afdianUrl", afdianUrl == null ? "" : afdianUrl.trim());
+        p.setProperty("flintNodeAddr", flintNodeAddr == null ? "" : flintNodeAddr.trim());
+        p.setProperty("flintNodePort", String.valueOf(flintNodePort));
+        p.setProperty("flintNodeToken", flintNodeToken == null ? "" : flintNodeToken.trim());
         try {
             if (file.getParent() != null) {
                 Files.createDirectories(file.getParent());

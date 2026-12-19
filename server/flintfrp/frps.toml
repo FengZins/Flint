@@ -1,0 +1,17 @@
+# FlintFrp 服务端示例配置（frps）
+# 实际使用时可在 Flint 客户端「穿透 → Flint 节点 → 生成服务端部署包」自动生成带随机 Token 的版本
+bindPort = 7000
+
+auth.method = "token"
+auth.token = "change-me-to-a-long-random-token"
+
+# 管理面板：http://服务器IP:7500（用户名 admin）
+webServer.addr = "0.0.0.0"
+webServer.port = 7500
+webServer.user = "admin"
+webServer.password = "change-me-dashboard-password"
+
+# 允许客户端映射的远程端口范围
+allowPorts = [
+  { start = 10240, end = 65535 }
+]

@@ -18,7 +18,7 @@ GitHub 仓库：https://github.com/FengZins/Flint
 - **定时任务**：每日定时重启、按小时自动备份
 - **插件 / 模组**：从 Modrinth 搜索并直接安装到 `plugins` / `mods`
 - **整合包导入**：支持 Modrinth `.mrpack` 整合包（Fabric / 原版）
-- **内网穿透**：UPnP 自动端口映射、FRP 客户端（frpc）管理、免费隧道服务商入口
+- **内网穿透**：Flint 节点（自建 frps 服务端 + 一键部署脚本生成 + 一键连接）、UPnP 自动端口映射、通用 FRP 客户端（frpc）、免费隧道服务商入口
 - **更多**：多实例管理、意外退出自动重启、全局设置、减少动效、爱发电支持
 
 ## 运行
@@ -46,9 +46,16 @@ src/mcs/            应用源码
   core/             核心逻辑（核心下载、Java 检测、进程管理、备份、穿透、整合包等）
   ui/               FlatLaf 界面（主题、控件、各面板）
   resources/        图标与品牌资源
+server/flintfrp/    FlintFrp 自建节点示例（frps.toml、Linux / Windows 安装脚本）
 tools/              开发与测试用的小工具（非运行时依赖）
 build.sh            构建脚本
 ```
+
+## 自建 FlintFrp 节点
+
+在应用「穿透」页点「生成服务端部署包」，会生成带随机 Token 的 `frps.toml`、`install-linux.sh`、`install-windows.bat` 和说明文件；
+上传到有公网 IP 的云服务器运行后，在「Flint 节点」里填地址、端口、Token 与远程端口，即可一键连接。
+如服务器位于中国大陆，请按当地法规要求自行完成实名 / 备案等合规事项。
 
 ## 下载源与致谢
 

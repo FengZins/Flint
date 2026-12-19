@@ -55,6 +55,16 @@ public class TunnelPanel extends JPanel {
     private final JButton startBtn = Ui.primary("启动穿透", Icons.Kind.WORLD);
     private final JButton stopBtn = Ui.outline("停止穿透", Icons.Kind.STOP);
     private final JLabel frpStatus = Ui.label(" ", 12, Font.PLAIN, Theme.TEXT2);
+
+    private final JTextField nodeAddrField = new JTextField();
+    private final JTextField nodePortField = new JTextField("7000");
+    private final JTextField nodeTokenField = new JTextField();
+    private final JTextField nodeRemoteField = new JTextField();
+    private final JButton nodeStartBtn = Ui.primary("一键连接", Icons.Kind.WORLD);
+    private final JButton nodeStopBtn = Ui.outline("停止连接", Icons.Kind.STOP);
+    private final JButton genDeployBtn = Ui.ghost("生成服务端部署包", Icons.Kind.BACKUP);
+    private final JLabel nodeStatus = Ui.label(" ", 12, Font.PLAIN, Theme.TEXT2);
+    private String activeSource = "";
     private final JTextPane logPane = new JTextPane();
     private final StyledDocument logDoc;
     private final SimpleAttributeSet styleNormal;
@@ -72,6 +82,12 @@ public class TunnelPanel extends JPanel {
         setBackground(Theme.BG);
         setLayout(new BorderLayout());
 
+        Ui.styleField(nodeAddrField);
+        Ui.styleField(nodePortField);
+        Ui.styleField(nodeTokenField);
+        Ui.styleField(nodeRemoteField);
+        nodeAddrField.putClientProperty(com.formdev.flatlaf.FlatClientProperties.PLACEHOLDER_TEXT, "frps 所在服务器的公网 IP 或域名");
+        nodeTokenField.putClientProperty(com.formdev.flatlaf.FlatClientProperties.PLACEHOLDER_TEXT, "部署 frps 时设置的 auth.token");
         Ui.styleField(serverField);
         Ui.styleField(serverPortField);
         Ui.styleField(remotePortField);
@@ -101,6 +117,35 @@ public class TunnelPanel extends JPanel {
         content.add(Box.createVerticalStrut(6));
         content.add(pageSub);
         content.add(Box.createVerticalStrut(18));
+
+        // ---- Flint 节点（自建 FlintFrp 服务端） ----
+        content.add(section("Flint 节点（自建 FRP 服务端）",
+                "用你自己的云服务器搭一个专属节点：先点「生成服务端部署包」并在服务器上运行，再把节点地址和密码填到这里一键连接。如服务器位于中国大陆，请按当地法规要求自行完成实名 / 备案等合规事项。"));
+        JPanel nodeGrid = new JPanel(new GridLayout(2, 2, 12, 10));
+        nodeGrid.setOpaque(false);
+        nodeGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+        nodeGrid.setMaximumSize(new Dimension(MAXW, 140));
+        nodeGrid.setPreferredSize(new Dimension(MAXW, 140));
+        nodeGrid.add(fieldBlock("节点地址（公网 IP / 域名）", nodeAddrField));
+        nodeGrid.add(fieldBlock("节点端口", nodePortField));
+        nodeGrid.add(fieldBlock("节点密码（Token）", nodeTokenField));
+        nodeGrid.add(fieldBlock("远程端口（外网玩家连接用）", nodeRemoteField));
+        content.add(nodeGrid);
+        content.add(Box.createVerticalStrut(10));
+        JPanel nodeBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        nodeBtns.setOpaque(false);
+        nodeBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+        nodeBtns.setMaximumSize(new Dimension(MAXW, 40));
+        nodeBtns.add(nodeStartBtn);
+        nodeBtns.add(nodeStopBtn);
+        nodeBtns.add(genDeployBtn);
+        content.add(nodeBtns);
+        content.add(Box.createVerticalStrut(6));
+        nodeStatus.setAlignmentX(Component.LEFT_ALIGNMENT);
+        content.add(nodeStatus);
+        content.add(Box.createVerticalStrut(8));
+
+        content.add(gap());
 
         // ---- 免费隧道 ----
         content.add(section("免费隧道（不用自己买服务器）",
@@ -191,6 +236,9 @@ public class TunnelPanel extends JPanel {
 
         add(Ui.scroll(content, new Insets(20, 40, 24, 40)), BorderLayout.CENTER);
 
+        nodeStartBtn.addActionListener(e -> startNode());
+        nodeStopBtn.addActionListener(e -> stopFrp());
+        genDeployBtn.addActionListener(e -> generateDeploy());
         detectIpBtn.addActionListener(e -> detectPublicIp());
         mapBtn.addActionListener(e -> addUpnpMapping());
         unmapBtn.addActionListener(e -> removeUpnpMapping());
@@ -301,23 +349,32 @@ public class TunnelPanel extends JPanel {
             remotePortField.setText(String.valueOf(inst.frpRemotePort <= 0 ? port : inst.frpRemotePort));
             tokenField.setText(inst.frpToken == null ? "" : inst.frpToken);
         }
+        mcs.core.AppSettings appSettings = mcs.App.settings();
+        nodeAddrField.setText(appSettings.flintNodeAddr == null ? "" : appSettings.flintNodeAddr);
+        nodePortField.setText(String.valueOf(appSettings.flintNodePort <= 0 ? 7000 : appSettings.flintNodePort));
+        nodeTokenField.setText(appSettings.flintNodeToken == null ? "" : appSettings.flintNodeToken);
+        nodeRemoteField.setText(String.valueOf(port));
+        nodeStatus.setForeground(Theme.TEXT2);
+        nodeStatus.setText(" ");
         if (logLines == 0) {
             clearLog();
             appendLog("frpc 运行日志会显示在这里。", styleSystem);
         }
         if (frp.isRunning()) {
-            setStatus(frpStatus, "穿透运行中" + (runningAddr.isEmpty() ? "" : "，公网地址：" + runningAddr), Theme.GREEN);
-        } else {
-            setStatus(frpStatus, " ", Theme.TEXT2);
+            JLabel st = "node".equals(activeSource) ? nodeStatus : frpStatus;
+            setStatus(st, "穿透运行中" + (runningAddr.isEmpty() ? "" : "，公网地址：" + runningAddr), Theme.GREEN);
         }
         updateFrpButtons();
     }
 
     private void updateFrpButtons() {
-        boolean running = frp.isRunning();
-        startBtn.setEnabled(!running && !frpStarting);
-        stopBtn.setEnabled(running || frpStarting);
-        stopBtn.setVisible(running || frpStarting);
+        boolean busy = frp.isRunning() || frpStarting;
+        startBtn.setEnabled(!busy);
+        nodeStartBtn.setEnabled(!busy);
+        stopBtn.setEnabled(busy);
+        stopBtn.setVisible(busy);
+        nodeStopBtn.setEnabled(busy);
+        nodeStopBtn.setVisible(busy);
     }
 
     private void setStatus(JLabel label, String text, Color color) {
@@ -432,36 +489,76 @@ public class TunnelPanel extends JPanel {
         inst.frpRemotePort = rp;
         inst.frpToken = tokenField.getText().trim();
         host.saveInstance(inst);
+        doStartFrp(server, sp, inst.frpToken, rp, "frp");
+    }
+
+    private void startNode() {
+        if (inst == null || frp.isRunning() || frpStarting) {
+            return;
+        }
+        String server = nodeAddrField.getText().trim();
+        Integer sp = parsePort(nodePortField);
+        Integer rp = parsePort(nodeRemoteField);
+        if (server.isEmpty()) {
+            setStatus(nodeStatus, "请填写 Flint 节点地址（部署 frps 的服务器公网 IP 或域名）", Theme.RED);
+            return;
+        }
+        if (sp == null) {
+            setStatus(nodeStatus, "节点端口需要是 1–65535 的数字", Theme.RED);
+            return;
+        }
+        if (rp == null) {
+            setStatus(nodeStatus, "远程端口需要是 1–65535 的数字", Theme.RED);
+            return;
+        }
+        String token = nodeTokenField.getText().trim();
+        if (token.isEmpty()) {
+            setStatus(nodeStatus, "请填写节点密码（部署 frps 时设置的 auth.token）", Theme.RED);
+            return;
+        }
+        mcs.core.AppSettings appSettings = mcs.App.settings();
+        appSettings.flintNodeAddr = server;
+        appSettings.flintNodePort = sp;
+        appSettings.flintNodeToken = token;
+        try {
+            appSettings.save();
+        } catch (Exception ignored) {
+        }
+        doStartFrp(server, sp, token, rp, "node");
+    }
+
+    private void doStartFrp(String server, int serverPort, String token, int remotePort, String source) {
+        final JLabel statusLabel = "node".equals(source) ? nodeStatus : frpStatus;
+        activeSource = source;
         final int localPort = serverPort();
-        final String token = inst.frpToken;
-        final String addr = server + ":" + rp;
+        final String addr = server + ":" + remotePort;
         frpStarting = true;
         updateFrpButtons();
         clearLog();
         appendLog("> 正在准备 frpc 客户端…", styleSystem);
-        setStatus(frpStatus, "正在准备 frpc…", Theme.TEXT2);
+        setStatus(statusLabel, "正在准备 frpc…", Theme.TEXT2);
         new Thread(() -> {
             try {
                 Path exe = FrpTunnel.ensureDownloaded((status, done, total) -> {
                     if (status != null) {
                         String text = status + (total > 0 ? "  " + (done * 100 / total) + "%" : "");
-                        SwingUtilities.invokeLater(() -> setStatus(frpStatus, text, Theme.TEXT2));
+                        SwingUtilities.invokeLater(() -> setStatus(statusLabel, text, Theme.TEXT2));
                     }
                 });
                 SwingUtilities.invokeLater(() -> {
                     try {
-                        frp.start(exe, server, sp, token, inst.id, localPort, rp,
-                                line -> SwingUtilities.invokeLater(() -> handleFrpLine(line, addr)),
-                                () -> SwingUtilities.invokeLater(this::onFrpExit));
+                        frp.start(exe, server, serverPort, token, inst.id, localPort, remotePort,
+                                line -> SwingUtilities.invokeLater(() -> handleFrpLine(line, addr, statusLabel)),
+                                () -> SwingUtilities.invokeLater(() -> onFrpExit(statusLabel)));
                         frpStarting = false;
                         runningAddr = addr;
                         appendLog("> frpc 已启动：本机 127.0.0.1:" + localPort + " → 公网 " + addr, styleSystem);
-                        setStatus(frpStatus, "已启动，公网地址：" + addr, Theme.GREEN);
+                        setStatus(statusLabel, "已启动，公网地址：" + addr, Theme.GREEN);
                         updateFrpButtons();
                     } catch (Exception ex) {
                         frpStarting = false;
                         appendLog("> 启动 frpc 失败：" + MainFrame.friendly(ex), styleErr);
-                        setStatus(frpStatus, "启动 frpc 失败：" + MainFrame.friendly(ex), Theme.RED);
+                        setStatus(statusLabel, "启动 frpc 失败：" + MainFrame.friendly(ex), Theme.RED);
                         updateFrpButtons();
                     }
                 });
@@ -469,7 +566,7 @@ public class TunnelPanel extends JPanel {
                 SwingUtilities.invokeLater(() -> {
                     frpStarting = false;
                     appendLog("> frpc 准备失败：" + MainFrame.friendly(ex), styleErr);
-                    setStatus(frpStatus, "frpc 准备失败：" + MainFrame.friendly(ex), Theme.RED);
+                    setStatus(statusLabel, "frpc 准备失败：" + MainFrame.friendly(ex), Theme.RED);
                     updateFrpButtons();
                 });
             }
@@ -477,32 +574,95 @@ public class TunnelPanel extends JPanel {
     }
 
     private void stopFrp() {
+        JLabel statusLabel = "node".equals(activeSource) ? nodeStatus : frpStatus;
         frp.stop();
         appendLog("> 已停止穿透", styleSystem);
-        setStatus(frpStatus, "穿透已停止", Theme.TEXT2);
+        setStatus(statusLabel, "穿透已停止", Theme.TEXT2);
         runningAddr = "";
+        activeSource = "";
         updateFrpButtons();
     }
 
-    private void onFrpExit() {
+    private void onFrpExit(JLabel statusLabel) {
         frpStarting = false;
         runningAddr = "";
+        activeSource = "";
         appendLog("> frpc 进程已结束", styleSystem);
-        if (frpStatus.getForeground() != Theme.RED) {
-            setStatus(frpStatus, "frpc 已停止", Theme.TEXT2);
+        if (statusLabel.getForeground() != Theme.RED) {
+            setStatus(statusLabel, "frpc 已停止", Theme.TEXT2);
         }
         updateFrpButtons();
     }
 
-    private void handleFrpLine(String line, String addr) {
+    private void handleFrpLine(String line, String addr, JLabel statusLabel) {
         line = line.replaceAll("\\u001B\\[[;\\d]*m", "").replaceAll("\\[[;\\d]*m", "");
         if (line.contains("start proxy success")) {
             appendLog(line, styleOk);
-            setStatus(frpStatus, "穿透成功，公网地址：" + addr, Theme.GREEN);
+            setStatus(statusLabel, "穿透成功，公网地址：" + addr, Theme.GREEN);
         } else if (line.toLowerCase().contains("error") || line.toLowerCase().contains("failed")) {
             appendLog(line, styleErr);
         } else {
             appendLog(line, styleNormal);
+        }
+    }
+
+    private void generateDeploy() {
+        String portStr = Dialogs.input(this, "生成 FlintFrp 服务端部署包", "frps 监听端口（客户端通过这个端口连接节点，默认 7000）：", "7000");
+        if (portStr == null) {
+            return;
+        }
+        int bindPort;
+        try {
+            bindPort = Integer.parseInt(portStr.trim());
+        } catch (Exception e) {
+            bindPort = 7000;
+        }
+        if (bindPort < 1 || bindPort > 60000) {
+            setStatus(nodeStatus, "端口无效（1–60000）", Theme.RED);
+            return;
+        }
+        String defToken = mcs.core.FlintFrpDeploy.randomToken();
+        String token = Dialogs.input(this, "节点密码（Token）", "客户端连接节点用的密码，已随机生成，可自行修改：", defToken);
+        if (token == null) {
+            return;
+        }
+        token = token.trim();
+        if (token.isEmpty()) {
+            token = defToken;
+        }
+        String defDash = mcs.core.FlintFrpDeploy.randomToken(12);
+        String dash = Dialogs.input(this, "frps 管理面板密码", "管理员 admin 的密码（面板地址 http://服务器IP:" + (bindPort + 500) + "）：", defDash);
+        if (dash == null) {
+            return;
+        }
+        dash = dash.trim();
+        if (dash.isEmpty()) {
+            dash = defDash;
+        }
+        try {
+            Path dir = mcs.core.FlintFrpDeploy.generate(mcs.App.dataDir().resolve("flintfrp-server"), bindPort, token, dash);
+            Path winFrps = FrpTunnel.frpDir().resolve("frps.exe");
+            if (java.nio.file.Files.isRegularFile(winFrps)) {
+                try {
+                    java.nio.file.Files.copy(winFrps, dir.resolve("frps.exe"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (Exception ignored) {
+                }
+            }
+            nodePortField.setText(String.valueOf(bindPort));
+            nodeTokenField.setText(token);
+            setStatus(nodeStatus, "部署包已生成：" + dir, Theme.GREEN);
+            try {
+                java.awt.Desktop.getDesktop().open(dir.toFile());
+            } catch (Exception ignored) {
+            }
+            Dialogs.message(this, "部署包已生成",
+                    "文件位置：\n" + dir + "\n\n1. 把整个文件夹上传到你的云服务器（有公网 IP）\n"
+                            + "2. Linux 执行：sudo bash install-linux.sh（自动下载 frps 并注册系统服务）\n"
+                            + "3. Windows：双击 install-windows.bat（需 frps.exe）\n"
+                            + "4. 安全组放行 " + bindPort + "/tcp 和 " + (bindPort + 500) + "/tcp\n"
+                            + "5. 回到这里填节点地址（服务器公网 IP）和节点密码（已自动填入），点「一键连接」");
+        } catch (Exception ex) {
+            setStatus(nodeStatus, "生成失败：" + MainFrame.friendly(ex), Theme.RED);
         }
     }
 
