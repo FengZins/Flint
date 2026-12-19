@@ -32,10 +32,13 @@ public class CoreGrid extends JComponent {
     private boolean indicatorInit;
     private int lastWidth = -1;
     private Anim.Animator anim;
+    private Anim.Animator hoverAnim;
     private int hoverIndex = -1;
+    private final float[] hoverA;
 
     public CoreGrid(String[] options, BufferedImage[] icons, int cols, int initial, IntConsumer onChange) {
         this.options = options;
+        this.hoverA = new float[options.length];
         this.icons = icons;
         this.cols = cols;
         this.selected = initial;
@@ -59,8 +62,7 @@ public class CoreGrid extends JComponent {
 
             @Override
             public void mouseExited(MouseEvent e) {
-                hoverIndex = -1;
-                repaint();
+                setHover(-1);
             }
         });
         addMouseMotionListener(new MouseAdapter() {
@@ -68,8 +70,7 @@ public class CoreGrid extends JComponent {
             public void mouseMoved(MouseEvent e) {
                 int idx = isEnabled() ? indexAt(e.getX(), e.getY()) : -1;
                 if (idx != hoverIndex) {
-                    hoverIndex = idx;
-                    repaint();
+                    setHover(idx);
                 }
             }
         });
@@ -77,6 +78,21 @@ public class CoreGrid extends JComponent {
 
     public int getSelected() {
         return selected;
+    }
+
+    private void setHover(int idx) {
+        hoverIndex = idx;
+        if (hoverAnim != null) {
+            hoverAnim.cancel();
+        }
+        float[] from = hoverA.clone();
+        hoverAnim = Anim.animate(180, Anim.EASE_OUT, p -> {
+            for (int i = 0; i < hoverA.length; i++) {
+                float target = i == hoverIndex && isEnabled() ? 1f : 0f;
+                hoverA[i] = (float) (from[i] + (target - from[i]) * p);
+            }
+            repaint();
+        });
     }
 
     private int rows() {
@@ -139,7 +155,7 @@ public class CoreGrid extends JComponent {
             return;
         }
         double sx = ix, sy = iy, sw = iw, sh = ih;
-        anim = Anim.animate(320, Anim.EASE_OUT_QUINT, p -> {
+        anim = Anim.animate(340, Anim.SPRING, p -> {
             ix = sx + (r.getX() - sx) * p;
             iy = sy + (r.getY() - sy) * p;
             iw = sw + (r.getWidth() - sw) * p;
@@ -187,10 +203,8 @@ public class CoreGrid extends JComponent {
             Color bg;
             if (!isEnabled()) {
                 bg = new Color(0xf7f7f8);
-            } else if (hoverIndex == i && i != selected) {
-                bg = new Color(0xebebed);
             } else {
-                bg = new Color(0xf4f4f5);
+                bg = lerp(new Color(0xf4f4f5), new Color(0xe9e9ec), hoverA[i]);
             }
             g2.setColor(bg);
             g2.fill(new RoundRectangle2D.Double(r.getX(), r.getY(), r.getWidth(), r.getHeight(), 18, 18));
@@ -206,8 +220,8 @@ public class CoreGrid extends JComponent {
             double oy = Math.max(0, Math.min(iy + ih, r.getMaxY()) - Math.max(iy, r.getMinY()));
             double coverage = Math.max(0, Math.min(1, (ox * oy) / (r.getWidth() * r.getHeight())));
             Color c = lerp(new Color(0x52525b), Color.WHITE, coverage);
-            if (coverage < 0.5 && hoverIndex == i && isEnabled()) {
-                c = Theme.INK;
+            if (coverage < 0.5 && isEnabled()) {
+                c = lerp(c, Theme.INK, hoverA[i]);
             }
             boolean hasIcon = icons != null && i < icons.length && icons[i] != null;
             double iconW = hasIcon ? 16 + 6 : 0;

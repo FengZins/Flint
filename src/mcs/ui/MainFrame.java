@@ -189,7 +189,7 @@ public class MainFrame extends JFrame {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowOpened(WindowEvent e) {
-                homeReveal.play(380, 0, 14);
+                homeReveal.play(420, 0, 12);
             }
 
             @Override
@@ -208,7 +208,7 @@ public class MainFrame extends JFrame {
         });
         ticker.start();
 
-        Timer pulse = new Timer(33, e -> {
+        Timer pulse = new Timer(Anim.frameInterval(), e -> {
             if (current == null) {
                 return;
             }
@@ -324,6 +324,7 @@ public class MainFrame extends JFrame {
             return;
         }
         root.capture();
+        int direction = "home".equals(v) ? -1 : 1;
         view = v;
         current = null;
         rootCards.show(root, v);
@@ -333,7 +334,7 @@ public class MainFrame extends JFrame {
         } else if ("settings".equals(v)) {
             globalSettingsPanel.load();
         }
-        root.fade(260);
+        root.transition(300, direction * 18, 0);
     }
 
     private void selectInstance(Instance inst) {
@@ -362,7 +363,7 @@ public class MainFrame extends JFrame {
         updateTabs();
         tabCards.show(tabPanel, tabName(activeTab));
         if (switching) {
-            root.fade(280);
+            root.transition(300, 20, 0);
         }
         SwingUtilities.invokeLater(() -> tabBar.moveTo(activeTab, false));
     }
@@ -389,6 +390,7 @@ public class MainFrame extends JFrame {
             return;
         }
         tabPanel.capture();
+        int previous = activeTab;
         activeTab = idx;
         updateTabs();
         tabCards.show(tabPanel, tabName(idx));
@@ -400,7 +402,7 @@ public class MainFrame extends JFrame {
             playersPanel.setActive(p != null && p.isActive());
         }
         tabBar.moveTo(idx, true);
-        tabPanel.fade(220);
+        tabPanel.transition(260, idx > previous ? 16 : -16, 0);
     }
 
     private void updateTabs() {
@@ -1045,12 +1047,12 @@ public class MainFrame extends JFrame {
             double cx = 13;
             double cy = h / 2.0;
             long now = System.currentTimeMillis();
-            if (state == ServerProcess.State.STARTING || state == ServerProcess.State.STOPPING) {
+            if (Anim.enabled && (state == ServerProcess.State.STARTING || state == ServerProcess.State.STOPPING)) {
                 double ph = (now % 1100) / 1100.0;
                 double r = 3 + ph * 6;
                 g2.setColor(new Color(dot.getRed(), dot.getGreen(), dot.getBlue(), (int) ((1 - ph) * 85)));
                 g2.fill(new Ellipse2D.Double(cx - r, cy - r, r * 2, r * 2));
-            } else if (state == ServerProcess.State.RUNNING) {
+            } else if (Anim.enabled && state == ServerProcess.State.RUNNING) {
                 double ph = (now % 2600) / 2600.0;
                 if (ph < 0.5) {
                     double pr = ph / 0.5;
@@ -1115,7 +1117,7 @@ public class MainFrame extends JFrame {
             if (anim != null) {
                 anim.cancel();
             }
-            anim = Anim.animate(260, Anim.EASE_OUT_QUINT, p -> {
+            anim = Anim.animate(280, Anim.STANDARD, p -> {
                 ux = (float) (sx + (tx - sx) * p);
                 uw = (float) (sw + (tW - sw) * p);
                 repaint();
@@ -1178,7 +1180,7 @@ public class MainFrame extends JFrame {
             if (anim != null) {
                 anim.cancel();
             }
-            anim = Anim.animate(260, Anim.EASE_OUT_QUINT, p -> {
+            anim = Anim.animate(280, Anim.STANDARD, p -> {
                 ux = (float) (sx + (tx - sx) * p);
                 uw = (float) (sw + (tw - sw) * p);
                 repaint();

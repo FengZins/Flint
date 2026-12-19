@@ -120,6 +120,11 @@ public class SettingsPanel extends JPanel {
         launchInputs.add(memField);
         launchInputs.add(jvmArgsField);
         launchInputs.add(autoRestartBox);
+        // 定时任务控件也需在运行中锁定，否则与保存逻辑的运行态约束不一致
+        launchInputs.add(dailyRestartBox);
+        launchInputs.add(dailyTimeField);
+        launchInputs.add(backupHoursField);
+        launchInputs.add(backupKeepField);
 
         for (JTextField f : List.of(motdField, portField, maxPlayersField, viewDistField, simDistField, memField, jvmArgsField, dailyTimeField, backupHoursField, backupKeepField)) {
             Ui.styleField(f);

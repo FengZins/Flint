@@ -35,7 +35,11 @@ public class SoftButton extends JButton {
 
     private Color curBg;
     private Color curBorder;
+    private Color curFg;
+    private float hoverA;
+    private float pressA;
     private Anim.Animator anim;
+    private Anim.Animator feedbackAnim;
 
     public SoftButton(String text, Color bg, Color hoverBg, Color pressBg, Color fg,
                       Color disabledBg, Color disabledFg,
@@ -54,6 +58,7 @@ public class SoftButton extends JButton {
         this.solid = border == null && bg.getAlpha() > 0;
         this.curBg = bg;
         this.curBorder = border;
+        this.curFg = fg;
         setUI(new BasicButtonUI());
         setOpaque(false);
         setContentAreaFilled(false);
@@ -64,7 +69,14 @@ public class SoftButton extends JButton {
         setBorder(new EmptyBorder(padV, padH, padV, solid ? padH : padH));
         setFont(Theme.ui(13, Font.PLAIN));
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        addChangeListener(e -> updateColors());
+        addChangeListener(e -> {
+            updateColors();
+            animateFeedback();
+        });
+        addPropertyChangeListener("enabled", e -> {
+            updateColors();
+            animateFeedback();
+        });
     }
 
     private Color targetBg() {
@@ -96,9 +108,10 @@ public class SoftButton extends JButton {
     private void updateColors() {
         Color tb = targetBg() == null ? CLEAR : targetBg();
         Color tr = targetBorder();
+        Color tf = isEnabled() ? fg : disabledFg;
         boolean sameBg = tb.equals(curBg);
         boolean sameBorder = (tr == null && curBorder == null) || (tr != null && tr.equals(curBorder));
-        if (sameBg && sameBorder) {
+        if (sameBg && sameBorder && tf.equals(curFg)) {
             return;
         }
         if (anim != null) {
@@ -106,13 +119,32 @@ public class SoftButton extends JButton {
         }
         Color fb = curBg == null ? CLEAR : curBg;
         Color fr = curBorder;
-        Color tbg = tb;
-        Color tbr = tr;
-        anim = Anim.animate(170, Anim.EASE_OUT_QUINT, p -> {
-            curBg = lerp(fb, tbg, p);
-            if (fr != null || tbr != null) {
-                curBorder = lerp(fr == null ? fb : fr, tbr == null ? (fr == null ? fb : fr) : tbr, p);
+        Color ff = curFg == null ? fg : curFg;
+        anim = Anim.animate(180, Anim.STANDARD, p -> {
+            curBg = lerp(fb, tb, p);
+            curFg = lerp(ff, tf, p);
+            if (fr != null || tr != null) {
+                curBorder = lerp(fr == null ? fb : fr, tr == null ? (fr == null ? fb : fr) : tr, p);
             }
+            repaint();
+        });
+    }
+
+    private void animateFeedback() {
+        float targetHover = isEnabled() && getModel().isRollover() ? 1f : 0f;
+        float targetPress = isEnabled() && (getModel().isPressed()
+                || (getModel().isArmed() && getModel().isRollover())) ? 1f : 0f;
+        if (Math.abs(targetHover - hoverA) < 0.001f && Math.abs(targetPress - pressA) < 0.001f) {
+            return;
+        }
+        if (feedbackAnim != null) {
+            feedbackAnim.cancel();
+        }
+        float fromHover = hoverA;
+        float fromPress = pressA;
+        feedbackAnim = Anim.animate(targetPress > pressA ? 110 : 190, Anim.EASE_OUT, p -> {
+            hoverA = (float) (fromHover + (targetHover - fromHover) * p);
+            pressA = (float) (fromPress + (targetPress - fromPress) * p);
             repaint();
         });
     }
@@ -161,14 +193,14 @@ public class SoftButton extends JButton {
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
         int w = getWidth();
         int h = getHeight();
-        boolean pressed = isEnabled() && (getModel().isPressed() || (getModel().isArmed() && getModel().isRollover()));
-        int off = pressed ? 1 : 0;
-        int bh = solid ? h - 2 - off : h;
+        float off = pressA * 1.25f;
+        float bh = solid ? h - 2 - off : h;
 
-        if (solid && isEnabled() && !pressed) {
-            g2.setColor(new Color(10, 10, 14, 26));
-            g2.fill(new RoundRectangle2D.Float(2f, 3f, w - 4f, h - 3f, RADIUS * 2, RADIUS * 2));
-            g2.setColor(new Color(10, 10, 14, 34));
+        if (solid && isEnabled()) {
+            float shadow = 1f - pressA * 0.72f;
+            g2.setColor(new Color(10, 10, 14, Math.round((18 + hoverA * 8) * shadow)));
+            g2.fill(new RoundRectangle2D.Float(2f, 3.5f + hoverA * 0.5f, w - 4f, h - 3f, RADIUS * 2, RADIUS * 2));
+            g2.setColor(new Color(10, 10, 14, Math.round(30 * shadow)));
             g2.fill(new RoundRectangle2D.Float(1f, 2f, w - 2f, h - 3f, RADIUS * 2, RADIUS * 2));
         }
         Color b = curBg == null ? CLEAR : curBg;
@@ -181,6 +213,10 @@ public class SoftButton extends JButton {
             g2.setColor(bd);
             g2.draw(new RoundRectangle2D.Float(0.5f, off + 0.5f, w - 1f, bh - 1f, RADIUS * 2, RADIUS * 2));
         }
+        double contentScale = 1.0 - pressA * 0.018;
+        g2.translate(w / 2.0, h / 2.0);
+        g2.scale(contentScale, contentScale);
+        g2.translate(-w / 2.0, -h / 2.0);
         Icon ic = currentIcon();
         String text = getText();
         FontMetrics fm = getFontMetrics(getFont());
@@ -189,13 +225,13 @@ public class SoftButton extends JButton {
         int contentW = tw + iw;
         int x = (w - contentW) / 2;
         if (ic != null) {
-            ic.paintIcon(this, g2, x, off + (bh - ic.getIconHeight()) / 2);
+            ic.paintIcon(this, g2, x, Math.round(off + (bh - ic.getIconHeight()) / 2));
             x += ic.getIconWidth() + 7;
         }
         if (tw > 0) {
             g2.setFont(getFont());
-            g2.setColor(isEnabled() ? fg : disabledFg);
-            int ty = off + (bh - fm.getHeight()) / 2 + fm.getAscent() - 1;
+            g2.setColor(curFg == null ? (isEnabled() ? fg : disabledFg) : curFg);
+            int ty = Math.round(off + (bh - fm.getHeight()) / 2 + fm.getAscent() - 1);
             g2.drawString(text, x, ty);
         }
         g2.dispose();

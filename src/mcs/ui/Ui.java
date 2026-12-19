@@ -249,7 +249,50 @@ public final class Ui {
         sp.getViewport().setBackground(Theme.BG);
         sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         sp.getVerticalScrollBar().setUnitIncrement(20);
+        smoothScroll(sp);
         return sp;
+    }
+
+    public static void smoothScroll(JScrollPane sp) {
+        // 接管滚轮：禁用 JScrollPane 默认的滚轮滚动，避免与下面的动画滚动叠加
+        sp.setWheelScrollingEnabled(false);
+        javax.swing.JScrollBar bar = sp.getVerticalScrollBar();
+        double[] target = {bar.getValue()};
+        Anim.Animator[] running = {null};
+        sp.addMouseWheelListener(e -> {
+            int max = Math.max(0, bar.getMaximum() - bar.getVisibleAmount());
+            if (max <= 0) {
+                return;
+            }
+            double units = e.getUnitsToScroll();
+            if (units == 0) {
+                units = e.getPreciseWheelRotation() * 3;
+            }
+            double base = running[0] == null ? bar.getValue() : target[0];
+            target[0] = Math.max(0, Math.min(max, base + units * Math.max(16, bar.getUnitIncrement())));
+            if (!Anim.enabled) {
+                bar.setValue((int) Math.round(target[0]));
+                return;
+            }
+            if (running[0] != null) {
+                running[0].cancel();
+            }
+            double from = bar.getValue();
+            double to = target[0];
+            running[0] = Anim.animate(260, Anim.EASE_OUT, p -> {
+                bar.setValue((int) Math.round(from + (to - from) * p));
+            }, () -> running[0] = null);
+        });
+        bar.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (running[0] != null) {
+                    running[0].cancel();
+                    running[0] = null;
+                }
+                target[0] = bar.getValue();
+            }
+        });
     }
 
     private static class ScrollWrap extends JPanel implements Scrollable {
@@ -288,11 +331,15 @@ public final class Ui {
         private final Runnable onClick;
         private boolean active;
         private boolean hover;
+        private float activeA;
+        private float hoverA;
+        private Anim.Animator anim;
 
         public TabButton(String text, Icons.Kind iconKind, boolean active, Runnable onClick) {
             this.text = text;
             this.iconKind = iconKind;
             this.active = active;
+            this.activeA = active ? 1f : 0f;
             this.onClick = onClick;
             setFont(Theme.ui(13, Font.PLAIN));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -305,21 +352,40 @@ public final class Ui {
                 @Override
                 public void mouseEntered(MouseEvent e) {
                     hover = true;
-                    repaint();
+                    animateState();
                 }
 
                 @Override
                 public void mouseExited(MouseEvent e) {
                     hover = false;
-                    repaint();
+                    animateState();
                 }
+            });
+        }
+
+        private boolean hovered() {
+            return hover;
+        }
+
+        private void animateState() {
+            float targetActive = active ? 1f : 0f;
+            float targetHover = hovered() ? 1f : 0f;
+            if (anim != null) {
+                anim.cancel();
+            }
+            float fromActive = activeA;
+            float fromHover = hoverA;
+            anim = Anim.animate(220, Anim.STANDARD, p -> {
+                activeA = (float) (fromActive + (targetActive - fromActive) * p);
+                hoverA = (float) (fromHover + (targetHover - fromHover) * p);
+                repaint();
             });
         }
 
         public void setActive(boolean active) {
             if (this.active != active) {
                 this.active = active;
-                repaint();
+                animateState();
             }
         }
 
@@ -345,13 +411,18 @@ public final class Ui {
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             int w = getWidth();
             int h = getHeight();
-            Color fg = active ? Theme.INK : (hover ? Theme.TEXT : Theme.TEXT2);
+            float wash = hoverA * (1f - activeA);
+            if (wash > 0.005f) {
+                g2.setColor(new Color(244, 244, 245, Math.round(wash * 210)));
+                g2.fill(new RoundRectangle2D.Float(5, 3, w - 10, h - 7, 13, 13));
+            }
+            Color hoverColor = mix(Theme.TEXT2, Theme.TEXT, hoverA);
+            Color fg = mix(hoverColor, Theme.INK, activeA);
             int tw = g2.getFontMetrics(getFont()).stringWidth(text);
             int contentW = 16 + 7 + tw;
             int x0 = (w - contentW) / 2;
             int iconY = (h - 16) / 2 - 1;
-            Icon ic = Icons.of(iconKind, 16, fg);
-            ic.paintIcon(this, g2, x0, iconY);
+            Icons.of(iconKind, 16, fg).paintIcon(this, g2, x0, iconY);
             g2.setFont(getFont());
             g2.setColor(fg);
             java.awt.FontMetrics fm = g2.getFontMetrics();
@@ -359,6 +430,14 @@ public final class Ui {
             g2.drawString(text, x0 + 16 + 7, ty);
             g2.dispose();
         }
+    }
+
+    private static Color mix(Color a, Color b, float t) {
+        float p = Math.max(0f, Math.min(1f, t));
+        return new Color(
+                Math.round(a.getRed() + (b.getRed() - a.getRed()) * p),
+                Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * p),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * p));
     }
 
     /**
@@ -379,7 +458,8 @@ public final class Ui {
         private final Runnable onClick;
         private boolean active;
         private boolean hover;
-        private float hoverA = 0f;
+        private float hoverA;
+        private float activeA;
         private Anim.Animator hoverAnim;
 
         public NavTab(String text, Runnable onClick) {
@@ -396,24 +476,28 @@ public final class Ui {
                 @Override
                 public void mouseEntered(MouseEvent e) {
                     hover = true;
-                    fade(1f);
+                    animateState();
                 }
 
                 @Override
                 public void mouseExited(MouseEvent e) {
                     hover = false;
-                    fade(0f);
+                    animateState();
                 }
             });
         }
 
-        private void fade(float target) {
+        private void animateState() {
             if (hoverAnim != null) {
                 hoverAnim.cancel();
             }
-            float from = hoverA;
-            hoverAnim = Anim.animate(160, Anim.EASE_OUT_QUINT, p -> {
-                hoverA = (float) (from + (target - from) * p);
+            float fromHover = hoverA;
+            float fromActive = activeA;
+            float targetHover = hover ? 1f : 0f;
+            float targetActive = active ? 1f : 0f;
+            hoverAnim = Anim.animate(220, Anim.STANDARD, p -> {
+                hoverA = (float) (fromHover + (targetHover - fromHover) * p);
+                activeA = (float) (fromActive + (targetActive - fromActive) * p);
                 repaint();
             });
         }
@@ -429,7 +513,7 @@ public final class Ui {
         public void setActive(boolean active) {
             if (this.active != active) {
                 this.active = active;
-                repaint();
+                animateState();
             }
         }
 
@@ -445,14 +529,8 @@ public final class Ui {
             int w = getWidth();
             int h = getHeight();
             g2.setFont(getFont());
-            if (active) {
-                g2.setColor(Theme.INK);
-            } else {
-                int r = (int) Math.round(Theme.TEXT2.getRed() + (Theme.INK.getRed() - Theme.TEXT2.getRed()) * hoverA);
-                int gg = (int) Math.round(Theme.TEXT2.getGreen() + (Theme.INK.getGreen() - Theme.TEXT2.getGreen()) * hoverA);
-                int b = (int) Math.round(Theme.TEXT2.getBlue() + (Theme.INK.getBlue() - Theme.TEXT2.getBlue()) * hoverA);
-                g2.setColor(new Color(r, gg, b));
-            }
+            Color hoverColor = mix(Theme.TEXT2, Theme.INK, hoverA);
+            g2.setColor(mix(hoverColor, Theme.INK, activeA));
             java.awt.FontMetrics fm = g2.getFontMetrics();
             String t = text;
             g2.drawString(t, (w - fm.stringWidth(t)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent() - 1);

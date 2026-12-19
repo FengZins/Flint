@@ -59,6 +59,7 @@ public class HomePanel extends JPanel {
         ls.getViewport().setOpaque(false);
         ls.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         ls.getVerticalScrollBar().setUnitIncrement(16);
+        Ui.smoothScroll(ls);
         left.add(ls, BorderLayout.CENTER);
         add(left, BorderLayout.WEST);
 
@@ -218,7 +219,7 @@ public class HomePanel extends JPanel {
                 hoverAnim.cancel();
             }
             float from = hoverA;
-            hoverAnim = Anim.animate(150, Anim.EASE_OUT_QUINT, p -> {
+            hoverAnim = Anim.animate(180, Anim.EASE_OUT, p -> {
                 hoverA = (float) (from + (target - from) * p);
                 repaint();
             });
@@ -233,7 +234,7 @@ public class HomePanel extends JPanel {
                 selAnim.cancel();
             }
             float from = selA;
-            selAnim = Anim.animate(200, Anim.EASE_OUT_QUINT, p -> {
+            selAnim = Anim.animate(240, Anim.STANDARD, p -> {
                 selA = (float) (from + (target - from) * p);
                 repaint();
             });
@@ -256,16 +257,16 @@ public class HomePanel extends JPanel {
                 g2.setColor(new Color(238, 240, 244, Math.round(selA * 255)));
                 g2.fill(new RoundRectangle2D.Float(10, 2, w - 10, h - 4, 18, 18));
                 g2.setColor(new Color(10, 10, 11, Math.round(selA * 255)));
-                g2.fill(new RoundRectangle2D.Float(2, (h - 16) / 2f, 3f, 16f, 3f, 3f));
+                float barH = 7f + 11f * selA;
+                g2.fill(new RoundRectangle2D.Float(2, (h - barH) / 2f, 3f, barH, 3f, 3f));
             }
-            int textX = 22;
+            int textX = Math.round(22 + selA * 2f);
             if (hasIcon && icon != null) {
-                g2.drawImage(icon, 19, (h - 26) / 2, null);
-                textX = 53;
+                g2.drawImage(icon, Math.round(19 + selA * 2f), (h - 26) / 2, null);
+                textX = Math.round(53 + selA * 2f);
             }
-            boolean bold = selA > 0.5f;
-            g2.setFont(Theme.ui(14, bold ? Font.BOLD : Font.PLAIN));
-            g2.setColor(bold ? Theme.INK : new Color(0x3f3f46));
+            g2.setFont(Theme.ui(14, Font.PLAIN));
+            g2.setColor(mix(new Color(0x3f3f46), Theme.INK, selA));
             java.awt.FontMetrics fm = g2.getFontMetrics();
             g2.drawString(ellipsize(inst.name, fm, w - textX - 30), textX, (h - fm.getHeight()) / 2 + fm.getAscent() - 1);
             ServerProcess.State st = host.stateOf(inst);
@@ -285,7 +286,8 @@ public class HomePanel extends JPanel {
         private final String text;
         private final Icons.Kind icon;
         private final Runnable onClick;
-        private boolean hover;
+        private float hoverA;
+        private Anim.Animator hoverAnim;
 
         LinkRow(String text, Icons.Kind icon, Runnable onClick) {
             this.text = text;
@@ -303,15 +305,24 @@ public class HomePanel extends JPanel {
 
                 @Override
                 public void mouseEntered(MouseEvent e) {
-                    hover = true;
-                    repaint();
+                    animateHover(1f);
                 }
 
                 @Override
                 public void mouseExited(MouseEvent e) {
-                    hover = false;
-                    repaint();
+                    animateHover(0f);
                 }
+            });
+        }
+
+        private void animateHover(float target) {
+            if (hoverAnim != null) {
+                hoverAnim.cancel();
+            }
+            float from = hoverA;
+            hoverAnim = Anim.animate(180, Anim.EASE_OUT, p -> {
+                hoverA = (float) (from + (target - from) * p);
+                repaint();
             });
         }
 
@@ -323,18 +334,27 @@ public class HomePanel extends JPanel {
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             int w = getWidth();
             int h = getHeight();
-            if (hover) {
-                g2.setColor(new Color(0xf7f7f8));
+            if (hoverA > 0.005f) {
+                g2.setColor(new Color(247, 247, 248, Math.round(hoverA * 255)));
                 g2.fill(new RoundRectangle2D.Float(0, 1, w, h - 2, 14, 14));
             }
-            Color fg = hover ? Theme.INK : Theme.TEXT2;
-            Icons.of(icon, 16, fg).paintIcon(this, g2, 10, (h - 16) / 2);
+            Color fg = mix(Theme.TEXT2, Theme.INK, hoverA);
+            int shift = Math.round(hoverA * 2f);
+            Icons.of(icon, 16, fg).paintIcon(this, g2, 10 + shift, (h - 16) / 2);
             g2.setFont(Theme.ui(13, Font.PLAIN));
             g2.setColor(fg);
             java.awt.FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(text, 36, (h - fm.getHeight()) / 2 + fm.getAscent() - 1);
+            g2.drawString(text, 36 + shift, (h - fm.getHeight()) / 2 + fm.getAscent() - 1);
             g2.dispose();
         }
+    }
+
+    private static Color mix(Color a, Color b, float t) {
+        float p = Math.max(0f, Math.min(1f, t));
+        return new Color(
+                Math.round(a.getRed() + (b.getRed() - a.getRed()) * p),
+                Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * p),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * p));
     }
 
     private static String ellipsize(String s, java.awt.FontMetrics fm, int max) {
@@ -354,32 +374,20 @@ public class HomePanel extends JPanel {
     /**
      * 右侧展示面板：浅灰圆角大面板，居中展示选中实例的信息与操作。
      */
-    private class PreviewPanel extends JPanel {
-        private float appear = 1f;
-        private Anim.Animator appearAnim;
+    private class PreviewPanel extends CrossFade {
+        private String shownId;
+        private boolean initialized;
 
         PreviewPanel() {
-            setLayout(new GridBagLayout());
-        }
-
-        @Override
-        protected void paintChildren(Graphics g) {
-            if (appear >= 0.999f) {
-                super.paintChildren(g);
-                return;
-            }
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.translate(0, Math.round((1 - appear) * 10));
-            super.paintChildren(g2);
-            g2.dispose();
-            Graphics2D veil = (Graphics2D) g.create();
-            int a = Math.round((1 - appear) * 150);
-            veil.setColor(new Color(245, 246, 247, Math.max(0, Math.min(255, a))));
-            veil.fillRect(0, 0, getWidth(), getHeight());
-            veil.dispose();
+            super(new GridBagLayout());
         }
 
         void setInstance(Instance inst) {
+            String nextId = inst == null ? null : inst.id;
+            boolean changed = !java.util.Objects.equals(shownId, nextId);
+            if (initialized && changed) {
+                capture();
+            }
             removeAll();
             JPanel box = new JPanel();
             box.setOpaque(false);
@@ -460,15 +468,12 @@ public class HomePanel extends JPanel {
                 box.add(btns);
             }
             add(box);
+            shownId = nextId;
             revalidate();
-            if (appearAnim != null) {
-                appearAnim.cancel();
+            if (initialized && changed) {
+                transition(280, 0, 9);
             }
-            appear = 0f;
-            appearAnim = Anim.animate(300, Anim.EASE_OUT_QUINT, p -> {
-                appear = (float) p;
-                repaint();
-            });
+            initialized = true;
         }
 
         @Override

@@ -1,19 +1,21 @@
 package mcs.ui;
 
 import javax.swing.JPanel;
+import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.LayoutManager;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 
-/**
- * 内容淡入 + 方向性滑入的过渡容器。play() 时内容从偏移位置滑入并淡出白色蒙层。
- */
+/** 真实透明度的内容入场，带短距离方向位移与轻微缩放。 */
 public class Reveal extends JPanel {
     private float progress = 1f;
-    private float dx = 0f;
+    private float dx;
     private float dy = 8f;
+    private BufferedImage snapshot;
+    private boolean revealing;
     private Anim.Animator anim;
 
     public Reveal() {
@@ -38,33 +40,60 @@ public class Reveal extends JPanel {
         if (anim != null) {
             anim.cancel();
         }
+        revealing = false;
+        validate();
+        snapshot = snapshot();
+        if (snapshot == null) {
+            progress = 1f;
+            return;
+        }
         this.dx = dx;
         this.dy = dy;
         progress = 0f;
-        anim = Anim.animate(durationMs, Anim.EASE_OUT_QUINT, p -> {
+        revealing = true;
+        anim = Anim.animate(durationMs, Anim.STANDARD, p -> {
             progress = (float) p;
+            repaint();
+        }, () -> {
+            revealing = false;
+            snapshot = null;
+            progress = 1f;
+            anim = null;
             repaint();
         });
     }
 
+    private BufferedImage snapshot() {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) {
+            return null;
+        }
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(getBackground());
+        g.fillRect(0, 0, w, h);
+        paint(g);
+        g.dispose();
+        return img;
+    }
+
     @Override
     protected void paintChildren(Graphics g) {
-        if (progress >= 0.999f) {
+        if (!revealing || snapshot == null || progress >= 0.9999f) {
             super.paintChildren(g);
             return;
         }
-        float eased = progress;
+        float p = Math.max(0f, Math.min(1f, progress));
         Graphics2D g2 = (Graphics2D) g.create();
-        int offX = Math.round(dx * (1 - eased));
-        int offY = Math.round(dy * (1 - eased));
-        g2.translate(offX, offY);
-        super.paintChildren(g2);
+        g2.setComposite(AlphaComposite.SrcOver.derive(p));
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        double cx = getWidth() / 2.0;
+        double cy = getHeight() / 2.0;
+        double scale = 0.988 + 0.012 * p;
+        g2.translate(dx * (1 - p) + cx, dy * (1 - p) + cy);
+        g2.scale(scale, scale);
+        g2.drawImage(snapshot, (int) Math.round(-cx), (int) Math.round(-cy), null);
         g2.dispose();
-
-        Graphics2D veil = (Graphics2D) g.create();
-        int alpha = Math.round((1 - eased) * 150);
-        veil.setColor(new Color(255, 255, 255, Math.max(0, Math.min(255, alpha))));
-        veil.fillRect(0, 0, getWidth(), getHeight());
-        veil.dispose();
     }
 }

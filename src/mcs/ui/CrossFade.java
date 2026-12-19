@@ -3,19 +3,20 @@ package mcs.ui;
 import javax.swing.JPanel;
 import java.awt.AlphaComposite;
 import java.awt.CardLayout;
-import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.LayoutManager;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
-/**
- * 卡片容器：切换卡片前先 capture() 冻结当前画面，切换后 fade() 让旧画面淡出，
- * 新内容在下方直接显现，形成真正的交叉淡入淡出（没有白幕闪烁）。
- */
+/** 双快照交叉过渡：旧内容退出与新内容进入同时进行，切换期间不影响布局尺寸。 */
 public class CrossFade extends JPanel {
-    private BufferedImage ghost;
-    private float ghostAlpha;
+    private BufferedImage oldImage;
+    private BufferedImage newImage;
+    private float progress = 1f;
+    private int enterX;
+    private int enterY;
+    private boolean transitioning;
     private Anim.Animator anim;
 
     public CrossFade() {
@@ -28,66 +29,95 @@ public class CrossFade extends JPanel {
         setBackground(Theme.BG);
     }
 
-    /**
-     * 在切换内容之前调用：把当前画面截成快照。
-     */
+    /** 在替换子组件前冻结当前画面；若上一段尚未结束，会接续当前帧。 */
     public void capture() {
-        int w = getWidth();
-        int h = getHeight();
-        if (w <= 0 || h <= 0) {
-            ghost = null;
-            ghostAlpha = 0f;
-            return;
+        if (anim != null) {
+            anim.cancel();
+            anim = null;
         }
-        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setColor(Theme.BG);
-        g.fillRect(0, 0, w, h);
-        BufferedImage keepGhost = ghost;
-        float keepAlpha = ghostAlpha;
-        ghost = null;
-        ghostAlpha = 0f;
-        paint(g);
-        g.dispose();
-        ghost = img;
-        ghostAlpha = 1f;
-        if (keepGhost != null && keepAlpha > 0f) {
-            repaint();
-        }
+        oldImage = snapshot();
+        newImage = null;
+        transitioning = false;
+        progress = 1f;
     }
 
-    /**
-     * 切换内容之后调用：旧快照在 durationMs 内淡出。
-     */
     public void fade(int durationMs) {
-        if (ghost == null) {
+        transition(durationMs, 0, 0);
+    }
+
+    /** 在替换子组件后调用，方向参数同时决定新页入场与旧页退出的方向。 */
+    public void transition(int durationMs, int dx, int dy) {
+        if (oldImage == null || getWidth() <= 0 || getHeight() <= 0) {
+            clearTransition();
             return;
         }
         if (anim != null) {
             anim.cancel();
         }
-        final float start = Math.max(0.05f, ghostAlpha);
-        ghostAlpha = start;
-        anim = Anim.animate(durationMs, Anim.EASE_OUT_QUINT, p -> {
-            ghostAlpha = (float) (start * (1 - p));
+        enterX = dx;
+        enterY = dy;
+        transitioning = false;
+        validate();
+        newImage = snapshot();
+        transitioning = true;
+        progress = 0f;
+        anim = Anim.animate(durationMs, Anim.STANDARD, p -> {
+            progress = (float) p;
             repaint();
-        }, () -> {
-            ghost = null;
-            ghostAlpha = 0f;
-            repaint();
-        });
+        }, this::clearTransition);
+    }
+
+    private BufferedImage snapshot() {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) {
+            return null;
+        }
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(getBackground());
+        g.fillRect(0, 0, w, h);
+        paint(g);
+        g.dispose();
+        return img;
+    }
+
+    private void clearTransition() {
+        transitioning = false;
+        oldImage = null;
+        newImage = null;
+        progress = 1f;
+        anim = null;
+        repaint();
     }
 
     @Override
     protected void paintChildren(Graphics g) {
-        super.paintChildren(g);
-        BufferedImage img = ghost;
-        float a = ghostAlpha;
-        if (img != null && a > 0.004f) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, a)));
-            g2.drawImage(img, 0, 0, null);
-            g2.dispose();
+        if (!transitioning || oldImage == null || newImage == null) {
+            super.paintChildren(g);
+            return;
         }
+        float p = Math.max(0f, Math.min(1f, progress));
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        drawFrame(g2, oldImage, 1f - p,
+                -enterX * 0.32f * p, -enterY * 0.32f * p, 1f - 0.004f * p);
+        drawFrame(g2, newImage, p,
+                enterX * (1f - p), enterY * (1f - p), 0.992f + 0.008f * p);
+        g2.dispose();
+    }
+
+    private void drawFrame(Graphics2D g, BufferedImage img, float alpha, float x, float y, float scale) {
+        if (alpha <= 0.002f) {
+            return;
+        }
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, alpha)));
+        double cx = getWidth() / 2.0;
+        double cy = getHeight() / 2.0;
+        g2.translate(x + cx, y + cy);
+        g2.scale(scale, scale);
+        g2.drawImage(img, (int) Math.round(-cx), (int) Math.round(-cy), null);
+        g2.dispose();
     }
 }

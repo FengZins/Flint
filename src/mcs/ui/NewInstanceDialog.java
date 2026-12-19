@@ -350,7 +350,9 @@ public class NewInstanceDialog extends JDialog {
 
     private static class Steps extends JComponent {
         private final String[] labels = {"选择核心", "版本与目录", "Java 与确认"};
-        private int cur = 0;
+        private int cur;
+        private float position;
+        private Anim.Animator anim;
 
         Steps() {
             setFont(Theme.ui(12, Font.PLAIN));
@@ -359,10 +361,18 @@ public class NewInstanceDialog extends JDialog {
         }
 
         void setCurrent(int c) {
-            if (cur != c) {
-                cur = c;
-                repaint();
+            if (cur == c) {
+                return;
             }
+            cur = c;
+            if (anim != null) {
+                anim.cancel();
+            }
+            float from = position;
+            anim = Anim.animate(300, Anim.STANDARD, p -> {
+                position = (float) (from + (c - from) * p);
+                repaint();
+            });
         }
 
         @Override
@@ -374,41 +384,50 @@ public class NewInstanceDialog extends JDialog {
             int x = 0;
             int d = 20;
             for (int i = 0; i < labels.length; i++) {
-                boolean active = i == cur;
-                boolean done = i < cur;
-                if (active) {
-                    g2.setColor(Theme.INK);
-                    g2.fillOval(x, cy - d / 2, d, d);
-                    g2.setColor(Color.WHITE);
-                } else if (done) {
-                    g2.setColor(new Color(0xe4e4e7));
-                    g2.fillOval(x, cy - d / 2, d, d);
-                    g2.setColor(Theme.TEXT);
-                } else {
-                    g2.setColor(new Color(0xf4f4f5));
-                    g2.fillOval(x, cy - d / 2, d, d);
-                    g2.setColor(Theme.TEXT3);
-                }
+                float active = (float) Math.max(0, 1 - Math.abs(position - i));
+                float done = Math.max(0, Math.min(1, position - i));
+                Color circle = mix(new Color(0xf4f4f5), new Color(0xe4e4e7), done);
+                circle = mix(circle, Theme.INK, active);
+                float size = d - 2f + active * 2f;
+                g2.setColor(circle);
+                g2.fill(new java.awt.geom.Ellipse2D.Float(x + (d - size) / 2f, cy - size / 2f, size, size));
+                Color number = mix(Theme.TEXT3, Theme.TEXT, done);
+                number = mix(number, Color.WHITE, active);
+                g2.setColor(number);
                 g2.setFont(Theme.ui(11, Font.PLAIN));
                 FontMetrics nfm = g2.getFontMetrics();
                 String num = String.valueOf(i + 1);
                 g2.drawString(num, x + (d - nfm.stringWidth(num)) / 2f, cy + nfm.getAscent() / 2f - 1f);
                 g2.setFont(getFont());
                 FontMetrics fm = g2.getFontMetrics();
-                g2.setColor(active ? Theme.INK : (done ? Theme.TEXT2 : Theme.TEXT3));
+                Color label = mix(Theme.TEXT3, Theme.TEXT2, done);
+                g2.setColor(mix(label, Theme.INK, active));
                 int tx = x + d + 7;
                 g2.drawString(labels[i], tx, cy + fm.getAscent() / 2f - 1f);
                 int end = tx + fm.stringWidth(labels[i]);
                 if (i < labels.length - 1) {
-                    g2.setColor(new Color(0xe4e4e7));
-                    g2.setStroke(new BasicStroke(1.2f));
+                    float fill = Math.max(0, Math.min(1, position - i));
                     int ls = end + 12;
                     int le = ls + 26;
+                    g2.setStroke(new BasicStroke(1.2f));
+                    g2.setColor(new Color(0xe4e4e7));
                     g2.drawLine(ls, cy, le, cy);
+                    if (fill > 0) {
+                        g2.setColor(Theme.INK);
+                        g2.drawLine(ls, cy, Math.round(ls + (le - ls) * fill), cy);
+                    }
                     x = le + 12;
                 }
             }
             g2.dispose();
+        }
+
+        private static Color mix(Color a, Color b, float t) {
+            float p = Math.max(0, Math.min(1, t));
+            return new Color(
+                    Math.round(a.getRed() + (b.getRed() - a.getRed()) * p),
+                    Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * p),
+                    Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * p));
         }
     }
 
