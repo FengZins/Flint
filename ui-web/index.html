@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flint 弗林特</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand" id="brand">
+      <img class="brand-logo" src="logo.png" alt="Flint" draggable="false">
+    </div>
+    <nav class="topnav" id="topnav">
+      <button class="nav-item active" data-nav="home">主页</button>
+      <button class="nav-item" data-nav="settings">设置</button>
+      <button class="nav-item" data-nav="about">关于</button>
+    </nav>
+    <div class="top-actions">
+      <button class="btn primary sm" disabled title="即将支持">＋ 新建实例</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="view active" id="view-home">
+      <aside class="sidebar">
+        <div class="side-head">实例 <span class="count" id="inst-count">0</span></div>
+        <div class="inst-list" id="inst-list"></div>
+      </aside>
+      <div class="preview" id="preview"></div>
+    </section>
+
+    <section class="view" id="view-instance">
+      <header class="inst-head">
+        <button class="link" id="back-home">← 主页</button>
+        <div class="inst-title">
+          <h1 id="inst-name">—</h1>
+          <div class="meta"><span id="inst-meta">—</span><span class="pill" id="inst-pill"><i class="dot"></i><span id="inst-pill-text">未启动</span></span></div>
+        </div>
+        <div class="inst-actions">
+          <button class="btn primary" id="btn-start">启动</button>
+        </div>
+      </header>
+      <nav class="tabs">
+        <button class="tab active" data-tab="console">控制台</button>
+        <button class="tab" disabled title="待迁移">玩家</button>
+        <button class="tab" disabled title="待迁移">配置</button>
+        <button class="tab" disabled title="待迁移">备份</button>
+        <button class="tab" disabled title="待迁移">插件</button>
+        <button class="tab" disabled title="待迁移">穿透</button>
+      </nav>
+      <section class="console-wrap">
+        <div class="console" id="console"></div>
+        <div class="console-input">
+          <input id="cmd-input" type="text" placeholder="服务器未运行" disabled autocomplete="off" spellcheck="false">
+          <button class="btn" id="cmd-send" disabled>发送</button>
+        </div>
+      </section>
+    </section>
+
+    <section class="view page" id="view-settings">
+      <h1>设置</h1>
+      <p class="sub">全局设置与运行时信息。</p>
+      <div class="card">
+        <div class="card-title">运行时</div>
+        <div class="kv" id="settings-java">—</div>
+        <div class="kv" id="settings-dir">—</div>
+      </div>
+    </section>
+
+    <section class="view page" id="view-about">
+      <img class="about-icon" src="icon.png" alt="Flint" draggable="false">
+      <h1>Flint 弗林特</h1>
+      <p class="sub" id="about-ver">版本 —</p>
+      <div class="card">
+        <div class="card-title">关于</div>
+        <p class="p">一个极简的 Minecraft 开服器：8 种核心、Java 自动管理、插件与模组、备份、内网穿透。</p>
+        <p class="p muted">所有数据均保存在本机，不会上传服务器信息。</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-mask" id="modal-mask">
+  <div class="modal">
+    <h2 id="modal-title">Minecraft EULA</h2>
+    <p id="modal-text">启动服务器需要同意 Minecraft EULA（https://aka.ms/MinecraftEULA）。同意并启动吗？</p>
+    <div class="modal-actions">
+      <button class="btn primary" id="modal-ok">同意并启动</button>
+      <button class="btn ghost" id="modal-cancel">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
