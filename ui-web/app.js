@@ -299,6 +299,7 @@
       S._previewKey = 'empty';
       els.preview.innerHTML = `
         <div class="preview-inner">
+          <img class="preview-mascot" src="expressions/welcome.png" alt="" draggable="false">
           <h2>还没有实例</h2>
           <p class="sub">创建实例后，这里会显示出来</p>
           <div class="preview-btns"><button class="btn primary" data-act="new">＋ 新建实例</button></div>
@@ -306,11 +307,16 @@
       return;
     }
     const active = it.state === 'RUNNING' || it.state === 'STARTING';
+    const face = it.state === 'RUNNING' ? 'happy'
+      : it.state === 'STARTING' ? 'think'
+      : it.state === 'STOPPING' ? 'silence'
+      : 'sleep';
     const key = [it.id, it.name, it.coreLabel, it.mcVersion, it.port, it.maxMemMb, it.state].join('|');
     if (S._previewKey === key) return;
     S._previewKey = key;
     els.preview.innerHTML = `
       <div class="preview-inner">
+        <img class="preview-face" src="expressions/${face}.png" alt="" draggable="false">
         <span class="preview-badge"><span class="dot ${esc(it.state)}" style="width:7px;height:7px;border-radius:50%;display:inline-block;background:${it.state === 'RUNNING' ? 'var(--green)' : it.state === 'STARTING' || it.state === 'STOPPING' ? 'var(--amber)' : '#c4c4cc'}"></span>${stateLabel(it.state)}</span>
         <h2>${esc(it.name)}</h2>
         <p class="sub">${esc(it.coreLabel)} ${esc(it.mcVersion)}</p>
