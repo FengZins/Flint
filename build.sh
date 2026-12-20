@@ -12,5 +12,5 @@ printf 'Manifest-Version: 1.0\nMain-Class: mcs.Main\nClass-Path: lib/flatlaf-3.8
 jar cfm dist/flint.jar build/MANIFEST.MF -C build/stage .
 printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" javaw -jar flint.jar\r\n' > dist/run.bat
 cp -r ui-web dist/ui-web
-cp Flint-Web.bat dist/Flint-Web.bat
+printf '@echo off\r\ncd /d "%%~dp0.."\r\nstart "" "%%~dp0..\\ui-electron\\node_modules\\electron\\dist\\electron.exe" "%%~dp0..\\ui-electron"\r\n' > dist/Flint-Web.bat
 echo "built dist/flint.jar"

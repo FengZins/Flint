@@ -6,3 +6,5 @@ dist/
 *.iml
 .vscode/
 out/
+ui-electron/node_modules/
+ui-electron/package-lock.json

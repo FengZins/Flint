@@ -13,35 +13,84 @@
   window.addEventListener('keydown', (e) => {
     const k = (e.key || '').toLowerCase();
     const ctrl = e.ctrlKey || e.metaKey;
-    // 刷新 / 开发者工具 / 查找
     if (k === 'f5' || k === 'f12' || k === 'f3') { e.preventDefault(); return; }
-    // 浏览器快捷键：刷新、查找、打印、保存、源码、下载、跳转、关闭、缩放等
-    if (ctrl && ['r', 'f', 'g', 'p', 's', 'u', 'j', 'h', 'd', 'o', 'n', 't', 'w'].includes(k)) {
-      e.preventDefault(); return;
-    }
+    if (ctrl && ['r', 'f', 'g', 'p', 's', 'u', 'j', 'h', 'd', 'o', 'n', 't', 'w'].includes(k)) { e.preventDefault(); return; }
     if (ctrl && ['+', '-', '=', '0'].includes(k)) { e.preventDefault(); return; }
-    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); return; }
-    if (k === 'browserback') { e.preventDefault(); return; }
-    // 屏蔽历史后退
-    if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); }
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp')) { e.preventDefault(); return; }
+    if (k === 'browserback') { e.preventDefault(); }
   }, { capture: true });
   window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
-  window.addEventListener('beforeunload', (e) => {
-    // 防止刷新/关闭造成"网页感"；仅在非首次交互时不提示
-  });
 
-  /* ================= 基础 ================= */
+  // 防御：移除任何非本应用注入的顶层悬浮元素（如浏览器/系统的滚动提示）
+  const OWN_IDS = new Set(['modal-mask', 'wiz-mask', 'toast']);
+  const cleanForeign = () => {
+    for (const el of Array.from(document.body.children)) {
+      if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
+      if (el.classList && (el.classList.contains('app') || OWN_IDS.has(el.id))) continue;
+      el.remove();
+    }
+  };
+  new MutationObserver(cleanForeign).observe(document.body, { childList: true });
+  cleanForeign();
+
+  /* ================= 常量 ================= */
+  const CORES = [
+    { id: 'VANILLA', label: 'Vanilla', blurb: '官方原版，不带任何改动', icon: 'icons/vanilla.png' },
+    { id: 'PAPER', label: 'Paper', blurb: '性能好、支持插件，最常用的服务端', icon: 'icons/paper.png' },
+    { id: 'PURPUR', label: 'Purpur', blurb: '基于 Paper，可调项更多', icon: 'icons/purpur.png' },
+    { id: 'FOLIA', label: 'Folia', blurb: 'Paper 的分支，按区域多线程并行', icon: 'icons/folia.png' },
+    { id: 'LEAVES', label: 'Leaves', blurb: 'Paper 分支，偏向生电与性能优化', icon: 'icons/leaves.png' },
+    { id: 'SPIGOT', label: 'Spigot', blurb: 'Bukkit 的高性能分支，插件生态广', icon: 'icons/spigot.png' },
+    { id: 'BUKKIT', label: 'Bukkit', blurb: '经典 Bukkit 服务端，老插件兼容好', icon: 'icons/bukkit.png' },
+    { id: 'FABRIC', label: 'Fabric', blurb: '轻量模组加载器', icon: 'icons/fabric.png' },
+  ];
+  const coreInfo = (id) => CORES.find((c) => c.id === id) || CORES[0];
+  const coreSupportsPlugins = (id) => ['PAPER', 'PURPUR', 'FOLIA', 'LEAVES', 'SPIGOT', 'BUKKIT'].includes(id);
+  const coreSupportsMods = (id) => id === 'FABRIC';
+
+  function reqJava(v) {
+    if (!v) return 21;
+    try {
+      const parts = String(v).trim().split(/[.\-_ ]/);
+      const first = parseInt(parts[0], 10);
+      if (first === 1) {
+        const minor = parts.length > 1 ? parseInt(parts[1], 10) : 0;
+        const patch = parts.length > 2 ? (parseInt(parts[2], 10) || 0) : 0;
+        if (minor >= 21) return 21;
+        if (minor === 20) return patch >= 5 ? 21 : 17;
+        if (minor >= 18) return 17;
+        if (minor === 17) return 16;
+        return 8;
+      }
+      if (first >= 26) return 25;
+      return first >= 20 ? 21 : 17;
+    } catch (e) { return 21; }
+  }
+
+  /* ================= 基础状态 ================= */
   const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
   const S = {
     instances: [],
     javas: [],
+    javaList: [],
     version: '',
+    author: '',
+    github: '',
+    afdian: '',
     dataDir: '',
+    settings: null,
     view: 'home',
     currentId: null,
     viewedId: null,
+    tab: 'console',
     logs: new Map(),
     es: null,
+    propsEntries: [],
+    modResults: [],
+    modLoading: false,
+    installing: false,
+    installStatus: { phase: '', status: '', done: 0, total: -1, error: '' },
   };
 
   const els = {
@@ -50,6 +99,7 @@
     preview: $('#preview'),
     instName: $('#inst-name'),
     instMeta: $('#inst-meta'),
+    instIcon: $('#inst-icon'),
     pill: $('#inst-pill'),
     pillText: $('#inst-pill-text'),
     btnStart: $('#btn-start'),
@@ -57,10 +107,32 @@
     cmdInput: $('#cmd-input'),
     cmdSend: $('#cmd-send'),
     modalMask: $('#modal-mask'),
+    modalTitle: $('#modal-title'),
+    modalText: $('#modal-text'),
     modalOk: $('#modal-ok'),
     modalCancel: $('#modal-cancel'),
+    modalAlt: $('#modal-alt'),
     toast: $('#toast'),
     nav: $('#topnav'),
+    wizMask: $('#wiz-mask'),
+    wizCores: $('#wiz-cores'),
+    wizSteps: $('#wiz-steps'),
+    wizVersion: $('#wiz-version'),
+    wizName: $('#wiz-name'),
+    wizDir: $('#wiz-dir'),
+    wizCoreLabel: $('#wiz-core-label'),
+    wizStep2Hint: $('#wiz-step2-hint'),
+    wizJava: $('#wiz-java'),
+    wizMem: $('#wiz-mem'),
+    wizJvm: $('#wiz-jvm'),
+    wizStep3Hint: $('#wiz-step3-hint'),
+    wizSummary: $('#wiz-summary'),
+    wizProgressWrap: $('#wiz-progress-wrap'),
+    wizBar: $('#wiz-bar'),
+    wizStatus: $('#wiz-status'),
+    wizPrev: $('#wiz-prev'),
+    wizCancel: $('#wiz-cancel'),
+    wizNext: $('#wiz-next'),
   };
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (m) => (
@@ -85,33 +157,7 @@
   }
 
   const instById = (id) => S.instances.find((i) => i.id === id);
-
-  /* ================= 状态 & 渲染 ================= */
-  async function refreshState() {
-    try {
-      const s = await api('/api/state');
-      S.instances = s.instances || [];
-      S.javas = s.javas || [];
-      S.version = s.version || '';
-      S.dataDir = s.dataDir || '';
-      if (!S.viewedId && S.instances.length) S.viewedId = S.instances[0].id;
-      if (S.viewedId && !instById(S.viewedId)) S.viewedId = S.instances.length ? S.instances[0].id : null;
-      renderAll();
-    } catch (e) {
-      toast('连接本地服务失败：' + e.message);
-    }
-  }
-
-  function renderAll() {
-    renderHomeList();
-    renderPreview();
-    renderInstance();
-    renderPages();
-  }
-
-  function stateLabel(st) {
-    return { STOPPED: '未启动', STARTING: '启动中…', RUNNING: '运行中', STOPPING: '正在停止…' }[st] || '未启动';
-  }
+  const stateLabel = (st) => ({ STOPPED: '未启动', STARTING: '启动中…', RUNNING: '运行中', STOPPING: '正在停止…' }[st] || '未启动');
   function fmtUptime(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
     const h = String(Math.floor(sec / 3600)).padStart(2, '0');
@@ -119,32 +165,120 @@
     const s = String(sec % 60).padStart(2, '0');
     return h + ':' + m + ':' + s;
   }
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n + ' B';
+  }
+  function fmtTime(ms) {
+    try {
+      const d = new Date(Number(ms));
+      const p = (x) => String(x).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    } catch (e) { return '—'; }
+  }
 
+  /* ================= 状态拉取 ================= */
+  async function refreshState() {
+    try {
+      const s = await api('/api/state');
+      S.instances = s.instances || [];
+      S.javas = s.javas || [];
+      S.javaList = s.javaList || [];
+      S.version = s.version || '';
+      S.author = s.author || '';
+      S.github = s.github || '';
+      S.afdian = s.afdian || '';
+      S.dataDir = s.dataDir || '';
+      if (!S.viewedId && S.instances.length) S.viewedId = S.instances[0].id;
+      if (S.viewedId && !instById(S.viewedId)) S.viewedId = S.instances.length ? S.instances[0].id : null;
+      if (S.currentId && !instById(S.currentId)) {
+        if (S.view === 'instance') showView('home');
+        S.currentId = null;
+      }
+      renderAll();
+    } catch (e) {
+      toast('连接本地服务失败：' + e.message);
+    }
+  }
+  async function loadSettings() {
+    try {
+      const s = await api('/api/settings');
+      if (s && s.ok !== false) S.settings = s;
+    } catch (e) { /* ignore */ }
+    return S.settings;
+  }
+
+  function renderAll() {
+    renderHomeList();
+    renderPreview();
+    if (S.view === 'instance') renderInstance();
+    renderPages();
+    applyReduceMotion();
+  }
+  function applyReduceMotion() {
+    document.body.classList.toggle('reduce-motion', !!(S.settings && S.settings.reduceMotion));
+  }
+
+  /* ================= 视图切换 ================= */
+  function showView(v) {
+    S.view = v;
+    $$('.view').forEach((el) => el.classList.remove('active', 'enter'));
+    const el = $('#view-' + v);
+    if (!el) return;
+    el.classList.add('active');
+    void el.offsetWidth;
+    el.classList.add('enter');
+    $$('.nav-item').forEach((b) => b.classList.toggle('active', v !== 'instance' && b.dataset.nav === v));
+    if (v === 'settings') loadSettings().then(() => { fillSettingsForm(); applyReduceMotion(); renderPages(); });
+    if (v === 'about') renderPages();
+  }
+  els.nav.addEventListener('click', (e) => {
+    const b = e.target.closest('.nav-item');
+    if (!b || !b.dataset.nav) return;
+    showView(b.dataset.nav);
+  });
+  $('#brand').addEventListener('click', () => showView('home'));
+  $('#back-home').addEventListener('click', () => showView('home'));
+
+  /* ================= 主页 ================= */
   function renderHomeList() {
     els.instCount.textContent = S.instances.length;
     if (!S.instances.length) {
-      els.instList.innerHTML = '<div style="padding:14px 12px;color:#a1a1aa;font-size:12.5px">还没有实例</div>';
+      els.instList.innerHTML = '<div class="empty-list">还没有实例，点右上角「新建实例」创建一个。</div>';
       return;
     }
-    els.instList.innerHTML = S.instances.map((it) => `
+    els.instList.innerHTML = S.instances.map((it) => {
+      const ci = coreInfo(it.core);
+      return `
       <div class="inst-row ${it.id === S.viewedId ? 'sel' : ''}" data-id="${esc(it.id)}">
-        <span class="dot ${esc(it.state)}"></span>
+        <img class="inst-icon-sm" src="${ci.icon}" alt="" draggable="false">
         <div class="txt">
           <div class="name">${esc(it.name)}</div>
           <div class="sub">${esc(it.coreLabel)} ${esc(it.mcVersion)}</div>
         </div>
-      </div>`).join('');
+        <span class="dot ${esc(it.state)}"></span>
+      </div>`;
+    }).join('');
   }
 
   function renderPreview() {
     const it = instById(S.viewedId);
     if (!it) {
-      els.preview.innerHTML = '<div class="preview-inner"><h2>还没有实例</h2><p class="sub">创建实例后，这里会显示出来</p></div>';
+      els.preview.innerHTML = `
+        <div class="preview-inner">
+          <h2>还没有实例</h2>
+          <p class="sub">创建实例后，这里会显示出来</p>
+          <div class="preview-btns"><button class="btn primary" data-act="new">＋ 新建实例</button></div>
+        </div>`;
       return;
     }
+    const ci = coreInfo(it.core);
     const active = it.state === 'RUNNING' || it.state === 'STARTING';
     els.preview.innerHTML = `
       <div class="preview-inner">
+        <img class="preview-icon" src="${ci.icon}" alt="" draggable="false">
         <h2>${esc(it.name)}</h2>
         <p class="sub">${esc(it.coreLabel)} ${esc(it.mcVersion)} · 端口 ${esc(it.port)} · ${stateLabel(it.state)}</p>
         <div class="preview-btns">
@@ -168,44 +302,42 @@
   els.preview.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
+    const act = btn.dataset.act;
+    if (act === 'new') { openWizard(); return; }
     const it = instById(S.viewedId);
     if (!it) return;
-    if (btn.dataset.act === 'enter') openInstance(it.id);
-    else if (btn.dataset.act === 'start') startInstance(it.id);
-    else if (btn.dataset.act === 'stop') stopInstance(it.id);
+    if (act === 'enter') openInstance(it.id);
+    else if (act === 'start') startInstance(it.id);
+    else if (act === 'stop') stopInstance(it.id);
   });
-
-  /* ================= 视图切换 ================= */
-  function showView(v) {
-    S.view = v;
-    document.querySelectorAll('.view').forEach((el) => el.classList.remove('active', 'enter'));
-    const el = $('#view-' + v);
-    if (!el) return;
-    el.classList.add('active');
-    void el.offsetWidth; // 触发重排以重放入场动画
-    el.classList.add('enter');
-    document.querySelectorAll('.nav-item').forEach((b) => {
-      b.classList.toggle('active', v !== 'instance' && b.dataset.nav === v);
-    });
-  }
-
-  els.nav.addEventListener('click', (e) => {
-    const b = e.target.closest('.nav-item');
-    if (!b || !b.dataset.nav) return;
-    if (b.dataset.nav === 'home') { renderHomeList(); renderPreview(); }
-    showView(b.dataset.nav);
-  });
-  $('#brand').addEventListener('click', () => showView('home'));
-  $('#back-home').addEventListener('click', () => showView('home'));
 
   /* ================= 实例页 ================= */
   function openInstance(id) {
     S.currentId = id;
+    S.tab = 'console';
     showView('instance');
     renderInstance();
+    setTab('console');
     els.consoleEl.innerHTML = '<div class="ln hint">加载日志…</div>';
     loadLogs(id);
   }
+
+  function setTab(tab) {
+    S.tab = tab;
+    $$('#inst-tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    $$('#view-instance .tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === tab));
+    if (!S.currentId) return;
+    if (tab === 'console') loadLogs(S.currentId);
+    if (tab === 'players') loadPlayers();
+    if (tab === 'config') fillConfigTab();
+    if (tab === 'backups') loadBackups();
+    if (tab === 'content') prepareContentTab();
+    if (tab === 'tunnel') fillTunnelTab();
+  }
+  $('#inst-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab');
+    if (b) setTab(b.dataset.tab);
+  });
 
   async function loadLogs(id) {
     try {
@@ -242,12 +374,26 @@
     if (/\bWARN\b/.test(t)) return 'warn';
     return 'out';
   }
+  function appendConsoleLine(m) {
+    const el = els.consoleEl;
+    const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    const hint = el.querySelector('.hint');
+    if (hint) el.textContent = '';
+    const div = document.createElement('div');
+    div.className = 'ln ' + lineClass(m);
+    div.textContent = m.text;
+    el.appendChild(div);
+    if (el.children.length > 3000) el.removeChild(el.firstChild);
+    if (stick) el.scrollTop = el.scrollHeight;
+  }
 
   function renderInstance() {
     const it = instById(S.currentId);
     if (!it) return;
+    const ci = coreInfo(it.core);
     els.instName.textContent = it.name;
     els.instMeta.textContent = `${it.coreLabel} ${it.mcVersion} · 端口 ${it.port}`;
+    els.instIcon.src = ci.icon;
     const st = it.state;
     els.pill.className = 'pill ' + st;
     els.pillText.textContent = st === 'RUNNING' ? '运行中 · ' + fmtUptime(it.uptime) : stateLabel(st);
@@ -292,18 +438,22 @@
     try {
       const r = await api('/api/start', { id });
       if (r.ok === false && r.needEula) {
-        askEula(async () => {
-          try {
-            const r2 = await api('/api/start', { id, acceptEula: true });
-            handleStartResult(r2);
-          } catch (e) { toast('启动失败：' + e.message); }
+        confirmBox({
+          title: 'Minecraft EULA',
+          text: '启动服务器需要同意 Minecraft EULA（https://aka.ms/MinecraftEULA）。同意并启动吗？',
+          okText: '同意并启动',
+          onOk: async () => {
+            try {
+              const r2 = await api('/api/start', { id, acceptEula: true });
+              handleStartResult(r2);
+            } catch (e) { toast('启动失败：' + e.message); }
+          },
         });
         return;
       }
       handleStartResult(r);
     } catch (e) { toast('启动失败：' + e.message); }
   }
-
   function handleStartResult(r) {
     if (r && r.ok) {
       if (r.needJava) toast(`当前 Java ${r.javaMajor} 低于建议版本 ${r.reqJava}，可能无法正常启动`);
@@ -311,32 +461,822 @@
       toast(r.error);
     }
   }
-
   async function stopInstance(id) {
     try { await api('/api/stop', { id }); } catch (e) { toast('停止失败：' + e.message); }
   }
 
-  /* ================= 弹窗 ================= */
+  /* ================= 通用确认弹窗 ================= */
   let modalCb = null;
-  function askEula(cb) {
-    modalCb = cb;
+  function confirmBox({ title, text, okText, cancelText, altText, onOk, onCancel, onAlt }) {
+    els.modalTitle.textContent = title || '提示';
+    els.modalText.textContent = text || '';
+    els.modalOk.textContent = okText || '确定';
+    els.modalCancel.textContent = cancelText || '取消';
+    if (altText) {
+      els.modalAlt.style.display = '';
+      els.modalAlt.textContent = altText;
+    } else {
+      els.modalAlt.style.display = 'none';
+    }
+    modalCb = { onOk, onCancel, onAlt };
     els.modalMask.classList.add('show');
   }
+  function closeModal() { els.modalMask.classList.remove('show'); }
   els.modalOk.addEventListener('click', () => {
-    els.modalMask.classList.remove('show');
+    closeModal();
     const cb = modalCb; modalCb = null;
-    if (cb) cb();
+    if (cb && cb.onOk) cb.onOk();
   });
   els.modalCancel.addEventListener('click', () => {
-    els.modalMask.classList.remove('show');
-    modalCb = null;
+    closeModal();
+    const cb = modalCb; modalCb = null;
+    if (cb && cb.onCancel) cb.onCancel();
+  });
+  els.modalAlt.addEventListener('click', () => {
+    closeModal();
+    const cb = modalCb; modalCb = null;
+    if (cb && cb.onAlt) cb.onAlt();
+  });
+  els.modalMask.addEventListener('click', (e) => {
+    if (e.target === els.modalMask) { closeModal(); modalCb = null; }
   });
 
-  /* ================= 设置 / 关于 ================= */
+  /* ================= 玩家页 ================= */
+  async function loadPlayers() {
+    const it = instById(S.currentId);
+    if (!it) return;
+    try {
+      const r = await api('/api/players?id=' + encodeURIComponent(it.id));
+      if (!r.ok) return;
+      $('#pv-ops').textContent = 'OP：' + (r.ops.length ? r.ops.join('、') : '暂无');
+      $('#pv-wl').textContent = '白名单：' + (r.whitelist.length ? r.whitelist.join('、') : '暂无');
+      $('#pv-ban').textContent = '封禁：' + (r.banned.length ? r.banned.join('、') : '暂无');
+    } catch (e) { /* ignore */ }
+  }
+  $('#player-actions').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-pact]');
+    if (!b || !S.currentId) return;
+    const name = $('#player-name').value.trim();
+    const hint = $('#player-hint');
+    if (!name) { hint.textContent = '请先填写玩家名'; hint.className = 'hint-line err'; return; }
+    try {
+      const r = await api('/api/players/action', { id: S.currentId, action: b.dataset.pact, player: name });
+      if (r.ok) {
+        hint.textContent = '已发送指令：' + r.cmd;
+        hint.className = 'hint-line ok';
+      } else {
+        hint.textContent = r.error || '操作失败';
+        hint.className = 'hint-line err';
+      }
+    } catch (ex) { hint.textContent = '操作失败：' + ex.message; hint.className = 'hint-line err'; }
+    setTimeout(loadPlayers, 600);
+  });
+
+  /* ================= 配置页 ================= */
+  function fillConfigTab() {
+    const it = instById(S.currentId);
+    if (!it) return;
+    $('#cfg-core').textContent = `核心：${it.coreLabel} ${it.mcVersion}`;
+    $('#cfg-dir').textContent = `实例目录：${it.dir}`;
+    $('#cfg-name').value = it.name || '';
+    const sel = $('#cfg-java');
+    sel.innerHTML = '<option value="">自动选择（按版本要求）</option>' + S.javaList.map((j) =>
+      `<option value="${esc(j.path)}">${esc(j.label)}</option>`).join('');
+    sel.value = it.javaPath || '';
+    if (sel.value !== (it.javaPath || '')) sel.value = '';
+    $('#cfg-maxmem').value = it.maxMemMb;
+    $('#cfg-minmem').value = it.minMemMb;
+    $('#cfg-jvmargs').value = it.jvmArgs || '';
+    $('#cfg-autorestart').checked = !!it.autoRestart;
+    $('#cfg-daily-on').checked = !!it.dailyRestartEnabled;
+    $('#cfg-daily-time').value = it.dailyRestartTime || '04:00';
+    $('#cfg-backup-hours').value = it.backupIntervalHours;
+    $('#cfg-backup-keep').value = it.backupKeep;
+    $('#cfg-hint').textContent = '';
+    $('#cfg-hint').className = 'hint-line';
+    $('#cfg-props-filter').value = '';
+    loadProps();
+  }
+
+  async function loadProps() {
+    const it = instById(S.currentId);
+    if (!it) return;
+    try {
+      const r = await api('/api/props?id=' + encodeURIComponent(it.id));
+      S.propsEntries = r.ok ? r.entries : [];
+      renderProps();
+    } catch (e) { S.propsEntries = []; renderProps(); }
+  }
+  function renderProps() {
+    const box = $('#cfg-props');
+    const filter = ($('#cfg-props-filter').value || '').trim().toLowerCase();
+    box.innerHTML = S.propsEntries.map(([k, v], i) => `
+      <div class="prop-row ${filter && !k.toLowerCase().includes(filter) ? 'hidden' : ''}" data-idx="${i}">
+        <label>${esc(k)}</label>
+        <input class="field" type="text" data-prop-key="${esc(k)}" value="${esc(v)}" spellcheck="false">
+      </div>`).join('') || '<div class="list-empty">没有读到 server.properties（服务器首次启动后会自动生成）</div>';
+  }
+  $('#cfg-props-filter').addEventListener('input', renderProps);
+  $('#cfg-props-reload').addEventListener('click', loadProps);
+
+  $('#cfg-save').addEventListener('click', async () => {
+    const it = instById(S.currentId);
+    if (!it) return;
+    const hint = $('#cfg-hint');
+    try {
+      const body = {
+        id: it.id,
+        name: $('#cfg-name').value.trim(),
+        javaPath: $('#cfg-java').value,
+        maxMemMb: parseInt($('#cfg-maxmem').value, 10) || it.maxMemMb,
+        minMemMb: parseInt($('#cfg-minmem').value, 10) || it.minMemMb,
+        jvmArgs: $('#cfg-jvmargs').value.trim(),
+        autoRestart: $('#cfg-autorestart').checked,
+        dailyRestartEnabled: $('#cfg-daily-on').checked,
+        dailyRestartTime: ($('#cfg-daily-time').value || '04:00').trim(),
+        backupIntervalHours: parseInt($('#cfg-backup-hours').value, 10) || 0,
+        backupKeep: parseInt($('#cfg-backup-keep').value, 10) || 5,
+      };
+      const r = await api('/api/instance/update', body);
+      if (!r.ok) throw new Error(r.error || '保存失败');
+      const entries = $$('#cfg-props input[data-prop-key]').map((inp) => [inp.dataset.propKey, inp.value]);
+      if (entries.length) {
+        const r2 = await api('/api/props', { id: it.id, entries });
+        if (!r2.ok) throw new Error(r2.error || 'server.properties 保存失败');
+      }
+      hint.textContent = '已保存';
+      hint.className = 'hint-line ok';
+      await refreshState();
+      toast('配置已保存');
+    } catch (e) {
+      hint.textContent = '保存失败：' + e.message;
+      hint.className = 'hint-line err';
+    }
+  });
+
+  $('#cfg-delete').addEventListener('click', () => {
+    const it = instById(S.currentId);
+    if (!it) return;
+    confirmBox({
+      title: '删除实例',
+      text: `确定删除实例「${it.name}」吗？\n\n「仅移除记录」会保留实例目录里的文件；「同时删除文件」会把 ${it.dir} 整个删掉，无法恢复。`,
+      okText: '仅移除记录',
+      altText: '同时删除文件',
+      cancelText: '取消',
+      onOk: () => deleteInstance(it.id, false),
+      onAlt: () => deleteInstance(it.id, true),
+    });
+  });
+  async function deleteInstance(id, deleteFiles) {
+    try {
+      const r = await api('/api/instance/delete', { id, deleteFiles });
+      if (!r.ok) { toast(r.error || '删除失败'); return; }
+      toast(deleteFiles ? '实例及文件已删除' : '实例记录已移除');
+      S.currentId = null;
+      showView('home');
+      await refreshState();
+    } catch (e) { toast('删除失败：' + e.message); }
+  }
+
+  /* ================= 备份页 ================= */
+  async function loadBackups() {
+    const it = instById(S.currentId);
+    if (!it) return;
+    const hint = $('#bk-hint');
+    try {
+      const r = await api('/api/backups?id=' + encodeURIComponent(it.id));
+      const list = r.ok ? r.backups : [];
+      const box = $('#bk-list');
+      if (!list.length) {
+        box.innerHTML = '<div class="list-empty">还没有备份。点右上角「立即备份」创建第一个。</div>';
+        return;
+      }
+      box.innerHTML = list.map((b) => `
+        <div class="list-row">
+          <div class="grow">
+            <div class="t">${esc(b.name)}</div>
+            <div class="meta-sm">${fmtSize(b.size)} · ${fmtTime(b.mtime)}</div>
+          </div>
+          <button class="btn sm" data-bk-restore="${esc(b.name)}">恢复</button>
+          <button class="btn sm danger" data-bk-delete="${esc(b.name)}">删除</button>
+        </div>`).join('');
+      if (hint.className.indexOf('err') < 0 && hint.className.indexOf('ok') < 0) hint.textContent = '';
+    } catch (e) {
+      hint.textContent = '读取备份失败：' + e.message;
+      hint.className = 'hint-line err';
+    }
+  }
+  $('#bk-create').addEventListener('click', async () => {
+    const it = instById(S.currentId);
+    if (!it) return;
+    const hint = $('#bk-hint');
+    hint.textContent = '正在备份…';
+    hint.className = 'hint-line';
+    try {
+      const r = await api('/api/backup/create', { id: it.id });
+      if (!r.ok) throw new Error(r.error || '备份失败');
+      hint.textContent = '已创建备份：' + r.name;
+      hint.className = 'hint-line ok';
+      loadBackups();
+    } catch (e) {
+      hint.textContent = '备份失败：' + e.message;
+      hint.className = 'hint-line err';
+    }
+  });
+  $('#bk-list').addEventListener('click', (e) => {
+    const it = instById(S.currentId);
+    if (!it) return;
+    const rb = e.target.closest('[data-bk-restore]');
+    const db = e.target.closest('[data-bk-delete]');
+    if (rb) {
+      const name = rb.dataset.bkRestore;
+      confirmBox({
+        title: '恢复备份',
+        text: `确定用备份「${name}」覆盖当前实例文件吗？\n恢复前请确保服务器已停止。`,
+        okText: '恢复',
+        onOk: async () => {
+          const hint = $('#bk-hint');
+          hint.textContent = '正在恢复…';
+          hint.className = 'hint-line';
+          try {
+            const r = await api('/api/backup/restore', { id: it.id, name });
+            if (!r.ok) throw new Error(r.error || '恢复失败');
+            hint.textContent = '已恢复备份：' + name;
+            hint.className = 'hint-line ok';
+            toast('备份已恢复');
+          } catch (ex) {
+            hint.textContent = '恢复失败：' + ex.message;
+            hint.className = 'hint-line err';
+          }
+        },
+      });
+    }
+    if (db) {
+      const name = db.dataset.bkDelete;
+      confirmBox({
+        title: '删除备份',
+        text: `删除备份「${name}」？此操作不可恢复。`,
+        okText: '删除',
+        onOk: async () => {
+          try {
+            const r = await api('/api/backup/delete', { id: it.id, name });
+            if (!r.ok) throw new Error(r.error || '删除失败');
+            loadBackups();
+          } catch (ex) {
+            const hint = $('#bk-hint');
+            hint.textContent = '删除失败：' + ex.message;
+            hint.className = 'hint-line err';
+          }
+        },
+      });
+    }
+  });
+
+  /* ================= 插件 / 模组页 ================= */
+  function prepareContentTab() {
+    const it = instById(S.currentId);
+    if (!it) return;
+    const isMod = coreSupportsMods(it.core);
+    const supported = coreSupportsPlugins(it.core) || isMod;
+    $('#mod-title').textContent = isMod ? '模组' : '插件';
+    const hint = $('#mod-hint');
+    const q = $('#mod-query');
+    const btn = $('#mod-search');
+    const list = $('#mod-list');
+    const status = $('#mod-status');
+    status.textContent = '';
+    status.className = 'hint-line';
+    q.disabled = !supported;
+    btn.disabled = !supported;
+    if (!supported) {
+      hint.textContent = `当前核心 ${it.coreLabel} 不支持安装插件或模组；可改用 Paper、Purpur、Folia、Leaves、Spigot、Bukkit 或 Fabric。`;
+      list.innerHTML = '';
+      return;
+    }
+    hint.textContent = isMod
+      ? '从 Modrinth 搜索模组，直接安装到 mods 目录，重启服务器后生效。'
+      : '从 Modrinth 搜索插件，直接安装到 plugins 目录，重启服务器后生效。';
+    q.placeholder = isMod ? '输入模组名称搜索，例如 Sodium' : '输入插件名称搜索，例如 EssentialsX';
+    list.innerHTML = '';
+  }
+  async function searchMods() {
+    const it = instById(S.currentId);
+    if (!it || S.modLoading) return;
+    S.modLoading = true;
+    const status = $('#mod-status');
+    const list = $('#mod-list');
+    const btn = $('#mod-search');
+    btn.disabled = true;
+    status.textContent = '正在搜索 Modrinth…';
+    status.className = 'hint-line';
+    try {
+      const q = $('#mod-query').value.trim();
+      const r = await api('/api/mods/search?id=' + encodeURIComponent(it.id) + '&q=' + encodeURIComponent(q));
+      if (!r.ok) throw new Error(r.error || '搜索失败');
+      S.modResults = r.results || [];
+      status.textContent = S.modResults.length ? '' : '没有找到匹配的结果';
+      if (!S.modResults.length) {
+        list.innerHTML = '<div class="list-empty">换个关键词试试</div>';
+      } else {
+        list.innerHTML = S.modResults.map((m) => `
+          <div class="list-row">
+            ${m.icon ? `<img class="mod-icon" src="${esc(m.icon)}" alt="" draggable="false" referrerpolicy="no-referrer">` : '<div class="mod-icon"></div>'}
+            <div class="grow">
+              <div class="t">${esc(m.title)}</div>
+              <div class="d">${esc(m.description)}</div>
+              <div class="meta-sm">${esc(m.author)} · ${Number(m.downloads || 0).toLocaleString()} 次下载</div>
+            </div>
+            <button class="btn sm primary" data-mod-install="${esc(m.id)}" data-mod-title="${esc(m.title)}">安装</button>
+          </div>`).join('');
+      }
+    } catch (e) {
+      status.textContent = '搜索失败：' + e.message;
+      status.className = 'hint-line err';
+    } finally {
+      S.modLoading = false;
+      btn.disabled = false;
+    }
+  }
+  $('#mod-search').addEventListener('click', searchMods);
+  $('#mod-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchMods(); });
+  $('#mod-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-mod-install]');
+    if (!b || !S.currentId) return;
+    const status = $('#mod-status');
+    b.disabled = true;
+    const old = b.textContent;
+    b.textContent = '安装中…';
+    status.textContent = '正在查找适配版本并下载…';
+    status.className = 'hint-line';
+    try {
+      const r = await api('/api/mods/install', { id: S.currentId, projectId: b.dataset.modInstall });
+      if (!r.ok) throw new Error(r.error || '安装失败');
+      status.textContent = `已安装 ${r.filename}` + (r.fallback ? '（没有精确匹配当前版本的版本，装的是最新适配版）' : '') + '，重启服务器后生效。';
+      status.className = 'hint-line ok';
+      b.textContent = '已安装';
+    } catch (ex) {
+      status.textContent = '安装失败：' + ex.message;
+      status.className = 'hint-line err';
+      b.disabled = false;
+      b.textContent = old;
+    }
+  });
+
+  /* ================= 穿透页 ================= */
+  async function fillTunnelTab() {
+    const it = instById(S.currentId);
+    if (!it) return;
+    $('#tn-inner').value = it.port || '25565';
+    $('#tn-outer').value = it.port || '25565';
+    $('#frp-server').value = it.frpServer || '';
+    $('#frp-port').value = it.frpServerPort || 7000;
+    $('#frp-token').value = it.frpToken || '';
+    $('#frp-remote').value = it.frpRemotePort || '';
+    $('#frp-log').textContent = '';
+    updateFrpState(!!it.frpRunning);
+    try {
+      const r = await api('/api/tunnel/info?id=' + encodeURIComponent(it.id));
+      if (r.ok) {
+        $('#tn-local').textContent = '本机内网 IP：' + (r.localIp || '未知');
+        updateFrpState(!!r.frpRunning);
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function updateFrpState(running) {
+    const el = $('#frp-state');
+    el.textContent = running ? '穿透运行中' : '未启动';
+    el.className = 'hint-line ' + (running ? 'ok' : '');
+    const it = instById(S.currentId);
+    if (it) it.frpRunning = running;
+  }
+  function setTunnelHint(text, cls) {
+    const h = $('#tn-upnp-hint');
+    h.textContent = text;
+    h.className = 'hint-line ' + (cls || '');
+  }
+  $('#tn-detect').addEventListener('click', async () => {
+    setTunnelHint('正在检测公网 IP…', '');
+    try {
+      const r = await api('/api/tunnel/upnp', { action: 'detect' });
+      if (!r.ok) throw new Error(r.error || '检测失败');
+      $('#tn-local').textContent = '本机内网 IP：' + (r.localIp || '未知');
+      setTunnelHint(r.publicIp ? ('公网 IP：' + r.publicIp) : (r.warn || '路由器未返回公网 IP'), r.publicIp ? 'ok' : 'err');
+    } catch (e) { setTunnelHint('检测失败：' + e.message, 'err'); }
+  });
+  $('#tn-map').addEventListener('click', async () => {
+    const innerPort = parseInt($('#tn-inner').value, 10) || 25565;
+    const outerPort = parseInt($('#tn-outer').value, 10) || innerPort;
+    setTunnelHint('正在添加端口映射…', '');
+    try {
+      const r = await api('/api/tunnel/upnp', { action: 'map', innerPort, outerPort });
+      if (!r.ok) throw new Error(r.error || '映射失败');
+      setTunnelHint(`映射成功：${r.externalIp}:${r.externalPort} → ${r.localIp}:${r.innerPort}`, 'ok');
+    } catch (e) { setTunnelHint('映射失败：' + e.message, 'err'); }
+  });
+  $('#tn-unmap').addEventListener('click', async () => {
+    const outerPort = parseInt($('#tn-outer').value, 10) || 25565;
+    setTunnelHint('正在移除映射…', '');
+    try {
+      const r = await api('/api/tunnel/upnp', { action: 'unmap', outerPort });
+      if (!r.ok) throw new Error(r.error || '移除失败');
+      setTunnelHint('已移除端口映射（端口 ' + outerPort + '）', 'ok');
+    } catch (e) { setTunnelHint('移除失败：' + e.message, 'err'); }
+  });
+  $('#frp-start').addEventListener('click', async () => {
+    const it = instById(S.currentId);
+    if (!it) return;
+    const body = {
+      id: it.id,
+      server: $('#frp-server').value.trim(),
+      serverPort: parseInt($('#frp-port').value, 10) || 7000,
+      token: $('#frp-token').value.trim(),
+      remotePort: parseInt($('#frp-remote').value, 10) || 0,
+    };
+    if (!body.server) { updateFrpState(false); $('#frp-state').textContent = '请填写 frps 地址'; $('#frp-state').className = 'hint-line err'; return; }
+    const log = $('#frp-log');
+    log.textContent = '正在准备 frpc…\n';
+    $('#frp-start').disabled = true;
+    try {
+      const r = await api('/api/frp/start', body);
+      if (!r.ok) throw new Error(r.error || '启动失败');
+      updateFrpState(true);
+      log.textContent += `已连接 ${body.server}:${body.serverPort}，本机 ${r.localPort} → 远程 ${r.remotePort}\n`;
+    } catch (e) {
+      updateFrpState(false);
+      $('#frp-state').textContent = '启动失败：' + e.message;
+      $('#frp-state').className = 'hint-line err';
+    } finally {
+      $('#frp-start').disabled = false;
+    }
+  });
+  $('#frp-stop').addEventListener('click', async () => {
+    const it = instById(S.currentId);
+    if (!it) return;
+    try {
+      const r = await api('/api/frp/stop', { id: it.id });
+      if (!r.ok) throw new Error(r.error || '停止失败');
+      updateFrpState(false);
+    } catch (e) {
+      $('#frp-state').textContent = '停止失败：' + e.message;
+      $('#frp-state').className = 'hint-line err';
+    }
+  });
+
+  /* ================= 设置页 ================= */
+  function fillSettingsForm() {
+    const s = S.settings;
+    if (!s) return;
+    $('#st-mem').value = s.defaultMaxMemMb;
+    $('#st-font').value = String(s.consoleFontSize);
+    $('#st-autorestart').checked = !!s.defaultAutoRestart;
+    $('#st-bmcl').checked = !!s.useBmcl;
+    $('#st-tuna').checked = !!s.preferTunaJava;
+    $('#st-reduce').checked = !!s.reduceMotion;
+    $('#st-confirm').checked = !!s.confirmOnExit;
+  }
+  $('#st-save').addEventListener('click', async () => {
+    const hint = $('#st-hint');
+    try {
+      const r = await api('/api/settings', {
+        defaultMaxMemMb: parseInt($('#st-mem').value, 10) || 2048,
+        consoleFontSize: parseInt($('#st-font').value, 10) || 13,
+        defaultAutoRestart: $('#st-autorestart').checked,
+        useBmcl: $('#st-bmcl').checked,
+        preferTunaJava: $('#st-tuna').checked,
+        reduceMotion: $('#st-reduce').checked,
+        confirmOnExit: $('#st-confirm').checked,
+      });
+      if (!r.ok) throw new Error(r.error || '保存失败');
+      await loadSettings();
+      applyReduceMotion();
+      hint.textContent = '设置已保存';
+      hint.className = 'hint-line ok';
+    } catch (e) {
+      hint.textContent = '保存失败：' + e.message;
+      hint.className = 'hint-line err';
+    }
+  });
+
+  /* ================= 关于 / 页面渲染 ================= */
   function renderPages() {
     $('#about-ver').textContent = '版本 ' + (S.version || '—');
+    $('#about-author').textContent = '作者：' + (S.author || '—');
     $('#settings-java').textContent = S.javas.length ? ('已检测到：' + S.javas.join(' / ')) : '未检测到可用的 Java';
     $('#settings-dir').textContent = '数据目录：' + (S.dataDir || '—');
+  }
+  $('#about-github').addEventListener('click', () => { if (S.github && window.flint && window.flint.openExternal) window.flint.openExternal(S.github); });
+  $('#about-afdian').addEventListener('click', () => { if (S.afdian && window.flint && window.flint.openExternal) window.flint.openExternal(S.afdian); });
+
+  /* ================= 新建实例向导 ================= */
+  $('#btn-new').addEventListener('click', () => openWizard());
+
+  const W = {
+    step: 1,
+    core: null,
+    versions: [],
+    version: '',
+    versionCache: {},
+    loadingVersions: false,
+    dirTouched: false,
+    nameTouched: false,
+    installing: false,
+  };
+
+  function openWizard() {
+    W.step = 1;
+    W.core = null;
+    W.versions = [];
+    W.version = '';
+    W.loadingVersions = false;
+    W.dirTouched = false;
+    W.nameTouched = false;
+    W.installing = false;
+    S.installStatus = { phase: '', status: '', done: 0, total: -1, error: '' };
+    renderWizCores();
+    $('#wiz-name').value = '';
+    $('#wiz-dir').value = '';
+    $('#wiz-jvm').value = '';
+    els.wizJava.innerHTML = '';
+    els.wizVersion.innerHTML = '';
+    els.wizMem.value = (S.settings && S.settings.defaultMaxMemMb) || 2048;
+    els.wizMask.classList.add('show');
+    if (!S.settings) loadSettings().then(() => { if (!els.wizMem.value) els.wizMem.value = 2048; });
+    updateWizard();
+    if (!S.settings) {
+      loadSettings().then(() => {
+        if (W.step === 3) { els.wizMem.value = (S.settings && S.settings.defaultMaxMemMb) || 2048; }
+      });
+    }
+    if (!S.instances.length && !S.dataDir) refreshState().catch(() => {});
+  }
+
+  function renderWizCores() {
+    els.wizCores.innerHTML = CORES.map((c) => `
+      <button class="core-card ${W.core === c.id ? 'sel' : ''}" data-core="${c.id}">
+        <img src="${c.icon}" alt="" draggable="false">
+        <span class="cn">${c.label}</span>
+        <span class="cb">${esc(c.blurb)}</span>
+      </button>`).join('');
+  }
+  els.wizCores.addEventListener('click', (e) => {
+    const b = e.target.closest('.core-card');
+    if (!b || W.installing) return;
+    W.core = b.dataset.core;
+    renderWizCores();
+    updateWizard();
+  });
+
+  function safeDirName(name) {
+    let s = (name || '').trim().replace(/[\\/:*?"<>|]/g, '');
+    if (!s) s = 'server';
+    if (s.length > 40) s = s.substring(0, 40);
+    return s;
+  }
+  function autoName() {
+    const c = coreInfo(W.core);
+    return c.label + ' 服务器';
+  }
+  function autoDir() {
+    const base = S.dataDir || '';
+    return base + '\\servers\\' + safeDirName(els.wizName.value || autoName());
+  }
+  els.wizName.addEventListener('input', () => {
+    W.nameTouched = true;
+    if (!W.dirTouched) els.wizDir.value = autoDir();
+  });
+  els.wizDir.addEventListener('input', () => { W.dirTouched = true; });
+
+  async function loadWizVersions() {
+    const core = W.core;
+    if (!core) return;
+    W.loadingVersions = true;
+    W.versions = [];
+    W.version = '';
+    els.wizVersion.innerHTML = '<option value="">正在获取版本列表…</option>';
+    els.wizVersion.disabled = true;
+    els.wizStep2Hint.textContent = '';
+    els.wizStep2Hint.className = 'hint-line';
+    try {
+      let vs = W.versionCache[core];
+      if (!vs) {
+        const r = await api('/api/versions?core=' + encodeURIComponent(core));
+        if (!r.ok) throw new Error(r.error || '获取版本失败');
+        vs = r.versions || [];
+        W.versionCache[core] = vs;
+      }
+      if (W.core !== core) return;
+      W.versions = vs;
+      if (!vs.length) {
+        els.wizVersion.innerHTML = '<option value="">没有可用版本</option>';
+        els.wizStep2Hint.textContent = '这个核心暂时没有获取到版本，请检查网络后重试。';
+        els.wizStep2Hint.className = 'hint-line err';
+      } else {
+        els.wizVersion.innerHTML = vs.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+        W.version = vs[0];
+      }
+    } catch (e) {
+      if (W.core !== core) return;
+      els.wizVersion.innerHTML = '<option value="">获取失败</option>';
+      W.versions = [];
+      els.wizStep2Hint.textContent = '获取版本失败：' + e.message;
+      els.wizStep2Hint.className = 'hint-line err';
+    } finally {
+      W.loadingVersions = false;
+      els.wizVersion.disabled = false;
+      updateWizard();
+    }
+  }
+  els.wizVersion.addEventListener('change', () => {
+    W.version = els.wizVersion.value;
+    updateWizard();
+  });
+
+  function fillWizJava() {
+    const req = reqJava(W.version);
+    const sel = els.wizJava;
+    sel.innerHTML = S.javaList.map((j) =>
+      `<option value="${esc(j.path)}">${esc(j.label)}（Java ${j.major}）</option>`).join('');
+    if (!S.javaList.length) {
+      sel.innerHTML = '<option value="">未检测到 Java</option>';
+    } else {
+      let best = null;
+      for (const j of S.javaList) {
+        if (j.major >= req && (!best || j.major < best.major)) best = j;
+      }
+      const pick = best || S.javaList[0];
+      sel.value = pick.path;
+      const hint = els.wizStep3Hint;
+      if (best) {
+        hint.textContent = `版本 ${W.version} 建议使用 Java ${req} 或更高，已自动选择可用的 Java。`;
+        hint.className = 'hint-line';
+      } else {
+        hint.textContent = `注意：${W.version} 需要 Java ${req}+，当前检测到的 Java 都偏低，可能无法启动。`;
+        hint.className = 'hint-line err';
+      }
+    }
+  }
+
+  function updateWizard() {
+    $$('.wiz-pane').forEach((p) => p.classList.toggle('active', Number(p.dataset.wpane) === W.step));
+    $$('#wiz-steps .ws').forEach((s) => {
+      const n = Number(s.dataset.s);
+      s.classList.toggle('active', n === W.step);
+      s.classList.toggle('done', n < W.step);
+    });
+    els.wizPrev.style.visibility = W.step === 1 ? 'hidden' : 'visible';
+    els.wizPrev.disabled = W.installing;
+    if (W.installing) {
+      els.wizNext.textContent = '安装中…';
+      els.wizNext.disabled = true;
+    } else if (W.step === 4) {
+      els.wizNext.textContent = '开始安装';
+      els.wizNext.disabled = false;
+    } else {
+      els.wizNext.textContent = '下一步';
+      els.wizNext.disabled = false;
+    }
+    if (W.step === 1) els.wizNext.disabled = !W.core;
+
+    if (W.step === 2) {
+      const c = coreInfo(W.core);
+      els.wizCoreLabel.textContent = c.label + ' · ' + c.blurb;
+      els.wizNext.disabled = W.loadingVersions || !W.version;
+      if (!W.nameTouched && !els.wizName.value) {
+        els.wizName.value = autoName();
+        if (!W.dirTouched) els.wizDir.value = autoDir();
+      } else if (!W.dirTouched) {
+        els.wizDir.value = autoDir();
+      }
+    }
+    if (W.step === 3) {
+      els.wizNext.disabled = !els.wizJava.value;
+      const mem = parseInt(els.wizMem.value, 10);
+      if (!(mem > 0)) els.wizNext.disabled = true;
+    }
+    if (W.step === 4) renderWizSummary();
+  }
+
+  function renderWizSummary() {
+    const c = coreInfo(W.core);
+    const javaOpt = els.wizJava.options[els.wizJava.selectedIndex];
+    els.wizSummary.innerHTML = `
+      <dt>实例名称</dt><dd>${esc(els.wizName.value.trim() || '—')}</dd>
+      <dt>核心</dt><dd>${esc(c.label)} ${esc(W.version)}</dd>
+      <dt>实例目录</dt><dd>${esc(els.wizDir.value.trim() || '—')}</dd>
+      <dt>Java</dt><dd>${esc(javaOpt ? javaOpt.textContent : '—')}</dd>
+      <dt>最大内存</dt><dd>${esc(els.wizMem.value)} MB</dd>
+      <dt>JVM 参数</dt><dd>${esc(els.wizJvm.value.trim() || '（无）')}</dd>`;
+    els.wizProgressWrap.classList.add('hidden');
+    els.wizStatus.textContent = '等待开始';
+    els.wizStatus.className = 'wiz-status';
+    els.wizBar.style.width = '0%';
+    els.wizBar.classList.remove('indet');
+  }
+
+  function applyInstallEvent(m) {
+    if (!W.installing) return;
+    if (m.phase === 'start') {
+      els.wizProgressWrap.classList.remove('hidden');
+      els.wizBar.classList.add('indet');
+      els.wizStatus.textContent = '准备中…';
+      els.wizStatus.className = 'wiz-status';
+    } else if (m.phase === 'progress') {
+      els.wizProgressWrap.classList.remove('hidden');
+      const total = Number(m.total || -1);
+      if (total > 0) {
+        const pct = Math.min(100, Math.floor(Number(m.done || 0) * 100 / total));
+        els.wizBar.classList.remove('indet');
+        els.wizBar.style.width = pct + '%';
+        els.wizStatus.textContent = (m.status || '正在下载…') + '  ' + pct + '%';
+      } else {
+        els.wizBar.classList.add('indet');
+        els.wizStatus.textContent = m.status || '正在下载…';
+      }
+      els.wizStatus.className = 'wiz-status';
+    } else if (m.phase === 'error') {
+      els.wizBar.classList.remove('indet');
+      els.wizStatus.textContent = '安装失败：' + (m.error || m.status || '未知错误');
+      els.wizStatus.className = 'wiz-status err';
+    }
+  }
+
+  els.wizPrev.addEventListener('click', () => {
+    if (W.installing) return;
+    if (W.step > 1) {
+      W.step--;
+      if (W.step === 3) fillWizJava();
+      updateWizard();
+    }
+  });
+  els.wizCancel.addEventListener('click', () => {
+    els.wizMask.classList.remove('show');
+    if (W.installing) toast('安装仍在后台继续，完成后会提示');
+  });
+  els.wizMask.addEventListener('click', (e) => {
+    if (e.target === els.wizMask && !W.installing) els.wizMask.classList.remove('show');
+  });
+
+  els.wizNext.addEventListener('click', async () => {
+    if (W.installing) return;
+    if (W.step === 1) {
+      if (!W.core) return;
+      W.step = 2;
+      updateWizard();
+      loadWizVersions();
+      return;
+    }
+    if (W.step === 2) {
+      if (!els.wizName.value.trim()) { els.wizStep2Hint.textContent = '请填写实例名称'; els.wizStep2Hint.className = 'hint-line err'; return; }
+      if (!W.version) { els.wizStep2Hint.textContent = '请选择游戏版本'; els.wizStep2Hint.className = 'hint-line err'; return; }
+      if (!els.wizDir.value.trim()) { els.wizStep2Hint.textContent = '请填写实例目录'; els.wizStep2Hint.className = 'hint-line err'; return; }
+      W.step = 3;
+      fillWizJava();
+      updateWizard();
+      return;
+    }
+    if (W.step === 3) {
+      const mem = parseInt(els.wizMem.value, 10);
+      if (!(mem >= 256)) { els.wizStep3Hint.textContent = '最大内存至少 256 MB'; els.wizStep3Hint.className = 'hint-line err'; return; }
+      if (!els.wizJava.value) { els.wizStep3Hint.textContent = '请选择 Java 运行时'; els.wizStep3Hint.className = 'hint-line err'; return; }
+      W.step = 4;
+      updateWizard();
+      return;
+    }
+    if (W.step === 4) doInstall();
+  });
+
+  async function doInstall() {
+    W.installing = true;
+    S.installStatus = { phase: 'start', status: '准备中…', done: 0, total: -1, error: '' };
+    els.wizProgressWrap.classList.remove('hidden');
+    els.wizBar.classList.add('indet');
+    els.wizStatus.textContent = '准备中…';
+    els.wizStatus.className = 'wiz-status';
+    updateWizard();
+    const body = {
+      name: els.wizName.value.trim(),
+      core: W.core,
+      version: W.version,
+      dir: els.wizDir.value.trim(),
+      javaPath: els.wizJava.value,
+      memMb: parseInt(els.wizMem.value, 10) || 2048,
+      jvmArgs: els.wizJvm.value.trim(),
+    };
+    try {
+      const r = await api('/api/create', body);
+      if (!r.ok) throw new Error(r.error || '安装失败');
+      W.installing = false;
+      els.wizMask.classList.remove('show');
+      toast('实例已创建');
+      await refreshState();
+      if (r.id) openInstance(r.id);
+    } catch (e) {
+      W.installing = false;
+      els.wizBar.classList.remove('indet');
+      els.wizStatus.textContent = '安装失败：' + e.message;
+      els.wizStatus.className = 'wiz-status err';
+      updateWizard();
+    }
   }
 
   /* ================= SSE ================= */
@@ -352,21 +1292,30 @@
         if (!arr) { arr = []; S.logs.set(m.id, arr); }
         arr.push({ text: m.text, kind: m.kind, time: m.time });
         if (arr.length > 3000) arr.splice(0, arr.length - 3000);
-        if (S.view === 'instance' && S.currentId === m.id) {
-          const el = els.consoleEl;
-          const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-          const hint = el.querySelector('.hint');
-          if (hint) el.textContent = '';
-          const div = document.createElement('div');
-          div.className = 'ln ' + lineClass(m);
-          div.textContent = m.text;
-          el.appendChild(div);
-          if (el.children.length > 3000) el.removeChild(el.firstChild);
-          if (stick) el.scrollTop = el.scrollHeight;
-        }
+        if (S.view === 'instance' && S.currentId === m.id && S.tab === 'console') appendConsoleLine(m);
       } else if (m.type === 'state') {
         updateInstanceState(m.id, m.state);
         refreshState().catch(() => {});
+      } else if (m.type === 'install') {
+        applyInstallEvent(m);
+        if (m.phase === 'done' && !W.installing) {
+          refreshState().catch(() => {});
+        }
+      } else if (m.type === 'frp') {
+        updateFrpState(!!m.running);
+        const log = $('#frp-log');
+        log.textContent += m.running ? '[frpc] 已启动\n' : '[frpc] 已停止\n';
+      } else if (m.type === 'frp-progress') {
+        if (S.currentId === m.id) {
+          const log = $('#frp-log');
+          log.textContent += '[frpc] ' + m.status + '\n';
+        }
+      } else if (m.type === 'frp-log') {
+        if (S.currentId === m.id) {
+          const log = $('#frp-log');
+          log.textContent += m.text + '\n';
+          log.scrollTop = log.scrollHeight;
+        }
       }
     };
   }
@@ -380,9 +1329,20 @@
     if (changed && S.view === 'instance') renderInstance();
   }, 1000);
 
+  /* ================= Electron 窗口控制 ================= */
+  function initShell() {
+    if (!window.flint || !window.flint.win) return;
+    document.body.classList.add('is-electron');
+    $('#wc-min').addEventListener('click', () => window.flint.win.min());
+    $('#wc-max').addEventListener('click', () => window.flint.win.toggleMax());
+    $('#wc-close').addEventListener('click', () => window.flint.win.close());
+  }
+
   /* ================= 启动 ================= */
+  initShell();
   refreshState().then(() => {
     connectSSE();
     showView('home');
+    loadSettings().then(() => applyReduceMotion());
   });
 })();

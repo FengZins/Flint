@@ -19,11 +19,17 @@
       <button class="nav-item" data-nav="about">关于</button>
     </nav>
     <div class="top-actions">
-      <button class="btn primary sm" disabled title="即将支持">＋ 新建实例</button>
+      <button class="btn primary sm" id="btn-new">＋ 新建实例</button>
+      <div class="win-controls" id="win-controls">
+        <button class="wc" id="wc-min" title="最小化" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1.1"/></svg></button>
+        <button class="wc" id="wc-max" title="最大化" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.6" y="0.6" width="8.8" height="8.8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
+        <button class="wc close" id="wc-close" title="关闭" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1.1"/></svg></button>
+      </div>
     </div>
   </header>
 
   <main class="stage">
+    <!-- ============ 主页 ============ -->
     <section class="view active" id="view-home">
       <aside class="sidebar">
         <div class="side-head">实例 <span class="count" id="inst-count">0</span></div>
@@ -32,64 +38,311 @@
       <div class="preview" id="preview"></div>
     </section>
 
+    <!-- ============ 实例页 ============ -->
     <section class="view" id="view-instance">
       <header class="inst-head">
-        <button class="link" id="back-home">← 主页</button>
-        <div class="inst-title">
-          <h1 id="inst-name">—</h1>
-          <div class="meta"><span id="inst-meta">—</span><span class="pill" id="inst-pill"><i class="dot"></i><span id="inst-pill-text">未启动</span></span></div>
-        </div>
-        <div class="inst-actions">
-          <button class="btn primary" id="btn-start">启动</button>
+        <div class="inst-head-row">
+          <button class="link" id="back-home">← 主页</button>
+          <div class="inst-title">
+            <img class="inst-icon" id="inst-icon" src="icons/vanilla.png" alt="" draggable="false">
+            <div class="inst-title-txt">
+              <h1 id="inst-name">—</h1>
+              <div class="meta"><span id="inst-meta">—</span><span class="pill" id="inst-pill"><i class="dot"></i><span id="inst-pill-text">未启动</span></span></div>
+            </div>
+          </div>
+          <div class="inst-actions">
+            <button class="btn primary" id="btn-start">启动</button>
+          </div>
         </div>
       </header>
-      <nav class="tabs">
+      <nav class="tabs" id="inst-tabs">
         <button class="tab active" data-tab="console">控制台</button>
-        <button class="tab" disabled title="待迁移">玩家</button>
-        <button class="tab" disabled title="待迁移">配置</button>
-        <button class="tab" disabled title="待迁移">备份</button>
-        <button class="tab" disabled title="待迁移">插件</button>
-        <button class="tab" disabled title="待迁移">穿透</button>
+        <button class="tab" data-tab="players">玩家</button>
+        <button class="tab" data-tab="config">配置</button>
+        <button class="tab" data-tab="backups">备份</button>
+        <button class="tab" data-tab="content">插件 / 模组</button>
+        <button class="tab" data-tab="tunnel">穿透</button>
       </nav>
-      <section class="console-wrap">
-        <div class="console" id="console"></div>
-        <div class="console-input">
-          <input id="cmd-input" type="text" placeholder="服务器未运行" disabled autocomplete="off" spellcheck="false">
-          <button class="btn" id="cmd-send" disabled>发送</button>
+
+      <!-- 控制台 -->
+      <section class="tab-pane active" data-pane="console">
+        <div class="console-wrap">
+          <div class="console" id="console"></div>
+          <div class="console-input">
+            <input id="cmd-input" type="text" placeholder="服务器未运行" disabled autocomplete="off" spellcheck="false">
+            <button class="btn" id="cmd-send" disabled>发送</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 玩家 -->
+      <section class="tab-pane" data-pane="players">
+        <div class="pane-scroll">
+          <div class="card">
+            <div class="card-title">玩家操作</div>
+            <p class="p muted">填好玩家名后点按钮，等价于在控制台输入对应指令（需要服务器正在运行）。</p>
+            <div class="row-line">
+              <input class="field" id="player-name" type="text" placeholder="输入玩家名（正版账号 ID）" maxlength="16" spellcheck="false">
+            </div>
+            <div class="btn-row" id="player-actions">
+              <button class="btn sm" data-pact="op">设为 OP</button>
+              <button class="btn sm" data-pact="deop">取消 OP</button>
+              <button class="btn sm" data-pact="whitelist-add">加入白名单</button>
+              <button class="btn sm" data-pact="whitelist-remove">移出白名单</button>
+              <button class="btn sm" data-pact="kick">踢出</button>
+              <button class="btn sm danger" data-pact="ban">封禁</button>
+              <button class="btn sm" data-pact="pardon">解封</button>
+            </div>
+            <div class="hint-line" id="player-hint"></div>
+          </div>
+          <div class="card">
+            <div class="card-title">当前名单</div>
+            <div class="kv" id="pv-ops">OP：—</div>
+            <div class="kv" id="pv-wl">白名单：—</div>
+            <div class="kv" id="pv-ban">封禁：—</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 配置 -->
+      <section class="tab-pane" data-pane="config">
+        <div class="pane-scroll">
+          <div class="card">
+            <div class="card-title">基本信息</div>
+            <div class="kv" id="cfg-core">—</div>
+            <div class="kv" id="cfg-dir">—</div>
+          </div>
+          <div class="card">
+            <div class="card-title">启动设置</div>
+            <div class="form-grid">
+              <label>实例名称</label><input class="field" id="cfg-name" type="text">
+              <label>Java 运行时</label><select class="field" id="cfg-java"></select>
+              <label>最大内存 (MB)</label><input class="field" id="cfg-maxmem" type="number" min="128" step="128">
+              <label>最小内存 (MB)</label><input class="field" id="cfg-minmem" type="number" min="64" step="64">
+              <label>JVM 参数</label><input class="field" id="cfg-jvmargs" type="text" placeholder="可选，如 -XX:+UseG1GC">
+            </div>
+            <label class="check"><input type="checkbox" id="cfg-autorestart"> 意外退出后自动重启（5 分钟内最多 3 次）</label>
+          </div>
+          <div class="card">
+            <div class="card-title">定时任务</div>
+            <div class="form-grid">
+              <label>每日定时重启</label>
+              <div class="inline"><input type="checkbox" id="cfg-daily-on"><input class="field sm" id="cfg-daily-time" type="text" placeholder="HH:mm" maxlength="5"></div>
+              <label>自动备份间隔（小时，0 为关闭）</label><input class="field" id="cfg-backup-hours" type="number" min="0" max="168">
+              <label>备份保留个数</label><input class="field" id="cfg-backup-keep" type="number" min="1" max="100">
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">server.properties</div>
+            <div class="row-line">
+              <input class="field" id="cfg-props-filter" type="text" placeholder="筛选属性名…">
+              <button class="btn sm" id="cfg-props-reload">重新读取</button>
+            </div>
+            <div class="props-list" id="cfg-props"></div>
+          </div>
+          <div class="card">
+            <div class="card-title">保存</div>
+            <div class="btn-row">
+              <button class="btn primary" id="cfg-save">保存修改</button>
+              <span class="hint-line" id="cfg-hint"></span>
+            </div>
+          </div>
+          <div class="card danger-card">
+            <div class="card-title">删除实例</div>
+            <p class="p muted">从列表中移除这个实例。可以选择是否同时删除实例目录里的所有文件。</p>
+            <div class="btn-row">
+              <button class="btn danger" id="cfg-delete">删除实例…</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 备份 -->
+      <section class="tab-pane" data-pane="backups">
+        <div class="pane-scroll">
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <div class="card-title">备份</div>
+                <p class="p muted">把存档、配置和插件打包进 backups 文件夹；恢复前请先停止服务器。</p>
+              </div>
+              <button class="btn primary sm" id="bk-create">立即备份</button>
+            </div>
+            <div class="hint-line" id="bk-hint"></div>
+            <div class="list-box" id="bk-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 插件 / 模组 -->
+      <section class="tab-pane" data-pane="content">
+        <div class="pane-scroll">
+          <div class="card">
+            <div class="card-title" id="mod-title">插件</div>
+            <p class="p muted" id="mod-hint">从 Modrinth 搜索并安装，重启服务器后生效。</p>
+            <div class="row-line">
+              <input class="field" id="mod-query" type="text" placeholder="输入名称搜索，例如 EssentialsX" spellcheck="false">
+              <button class="btn primary sm" id="mod-search">搜索</button>
+            </div>
+            <div class="hint-line" id="mod-status"></div>
+            <div class="list-box" id="mod-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 穿透 -->
+      <section class="tab-pane" data-pane="tunnel">
+        <div class="pane-scroll">
+          <div class="card">
+            <div class="card-title">UPnP 端口映射</div>
+            <p class="p muted">路由器支持 UPnP 时，可以把本机端口直接映射到公网。</p>
+            <div class="kv" id="tn-local">本机内网 IP：—</div>
+            <div class="form-grid">
+              <label>内网端口</label><input class="field" id="tn-inner" type="number" value="25565">
+              <label>外网端口</label><input class="field" id="tn-outer" type="number" value="25565">
+            </div>
+            <div class="btn-row">
+              <button class="btn sm" id="tn-detect">检测公网 IP</button>
+              <button class="btn sm primary" id="tn-map">添加映射</button>
+              <button class="btn sm" id="tn-unmap">移除映射</button>
+            </div>
+            <div class="hint-line" id="tn-upnp-hint"></div>
+          </div>
+          <div class="card">
+            <div class="card-title">FRP 穿透（frps）</div>
+            <p class="p muted">需要一台有公网 IP 的服务器运行 frps，或使用免费 FRP 服务商提供的地址、端口和 token。首次启动会自动下载 frpc。</p>
+            <div class="form-grid">
+              <label>frps 地址</label><input class="field" id="frp-server" type="text" placeholder="例如 frps.example.com 或 IP">
+              <label>frps 端口</label><input class="field" id="frp-port" type="number" value="7000">
+              <label>Token</label><input class="field" id="frp-token" type="text" placeholder="auth.token，可留空">
+              <label>远程端口</label><input class="field" id="frp-remote" type="number" placeholder="服务器上对外开放的端口">
+            </div>
+            <div class="btn-row">
+              <button class="btn sm primary" id="frp-start">启动穿透</button>
+              <button class="btn sm" id="frp-stop">停止穿透</button>
+              <span class="hint-line" id="frp-state"></span>
+            </div>
+            <div class="frp-log" id="frp-log"></div>
+          </div>
         </div>
       </section>
     </section>
 
+    <!-- ============ 设置 ============ -->
     <section class="view page" id="view-settings">
-      <h1>设置</h1>
-      <p class="sub">全局设置与运行时信息。</p>
-      <div class="card">
-        <div class="card-title">运行时</div>
-        <div class="kv" id="settings-java">—</div>
-        <div class="kv" id="settings-dir">—</div>
+      <div class="page-inner">
+        <h1>设置</h1>
+        <p class="sub">全局设置与运行时信息。</p>
+        <div class="card">
+          <div class="card-title">默认值</div>
+          <div class="form-grid">
+            <label>新实例默认最大内存 (MB)</label><input class="field" id="st-mem" type="number" min="256" step="256">
+            <label>控制台字号</label>
+            <select class="field" id="st-font"><option>12</option><option>13</option><option>14</option><option>15</option></select>
+          </div>
+          <div class="check-list">
+            <label class="check"><input type="checkbox" id="st-autorestart"> 新实例默认开启「意外退出自动重启」</label>
+            <label class="check"><input type="checkbox" id="st-bmcl"> Vanilla 优先使用 BMCLAPI 国内镜像（推荐）</label>
+            <label class="check"><input type="checkbox" id="st-tuna"> 下载 Java 时优先使用清华镜像（推荐）</label>
+            <label class="check"><input type="checkbox" id="st-reduce"> 减少动效（关闭过渡和滑入动画）</label>
+            <label class="check"><input type="checkbox" id="st-confirm"> 退出时如果有服务器在运行，先询问我</label>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">运行时</div>
+          <div class="kv" id="settings-java">—</div>
+          <div class="kv" id="settings-dir">—</div>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="st-save">保存设置</button>
+          <span class="hint-line" id="st-hint"></span>
+        </div>
       </div>
     </section>
 
+    <!-- ============ 关于 ============ -->
     <section class="view page" id="view-about">
-      <img class="about-icon" src="icon.png" alt="Flint" draggable="false">
-      <h1>Flint 弗林特</h1>
-      <p class="sub" id="about-ver">版本 —</p>
-      <div class="card">
-        <div class="card-title">关于</div>
-        <p class="p">一个极简的 Minecraft 开服器：8 种核心、Java 自动管理、插件与模组、备份、内网穿透。</p>
-        <p class="p muted">所有数据均保存在本机，不会上传服务器信息。</p>
+      <div class="page-inner">
+        <img class="about-icon" src="icon.png" alt="Flint" draggable="false">
+        <h1>Flint 弗林特</h1>
+        <p class="sub" id="about-ver">版本 —</p>
+        <div class="card">
+          <div class="card-title">关于</div>
+          <p class="p">一个极简的 Minecraft 开服器：8 种核心、Java 自动管理、插件与模组、备份、内网穿透。</p>
+          <p class="p muted">所有数据均保存在本机，不会上传服务器信息。</p>
+        </div>
+        <div class="card">
+          <div class="card-title">作者</div>
+          <div class="kv" id="about-author">—</div>
+          <div class="btn-row">
+            <button class="btn sm" id="about-github">GitHub 仓库</button>
+            <button class="btn sm" id="about-afdian">爱发电主页</button>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 </div>
 
+<!-- ============ 通用确认弹窗 ============ -->
 <div class="modal-mask" id="modal-mask">
   <div class="modal">
-    <h2 id="modal-title">Minecraft EULA</h2>
-    <p id="modal-text">启动服务器需要同意 Minecraft EULA（https://aka.ms/MinecraftEULA）。同意并启动吗？</p>
+    <h2 id="modal-title">提示</h2>
+    <p id="modal-text"></p>
     <div class="modal-actions">
-      <button class="btn primary" id="modal-ok">同意并启动</button>
+      <button class="btn ghost" id="modal-alt" style="display:none"></button>
       <button class="btn ghost" id="modal-cancel">取消</button>
+      <button class="btn primary" id="modal-ok">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 新建实例向导 ============ -->
+<div class="modal-mask" id="wiz-mask">
+  <div class="modal wiz">
+    <div class="wiz-head">
+      <div class="wiz-title">新建实例</div>
+      <div class="wiz-steps" id="wiz-steps">
+        <span class="ws" data-s="1"><i>1</i>选择核心</span>
+        <span class="ws" data-s="2"><i>2</i>版本与目录</span>
+        <span class="ws" data-s="3"><i>3</i>Java 与内存</span>
+        <span class="ws" data-s="4"><i>4</i>确认安装</span>
+      </div>
+    </div>
+    <div class="wiz-body">
+      <div class="wiz-pane" data-wpane="1">
+        <div class="core-grid" id="wiz-cores"></div>
+      </div>
+      <div class="wiz-pane" data-wpane="2">
+        <div class="form-grid">
+          <label>核心</label><div class="kv-strong" id="wiz-core-label">—</div>
+          <label>实例名称</label><input class="field" id="wiz-name" type="text" maxlength="40" placeholder="例如：生存服">
+          <label>游戏版本</label><select class="field" id="wiz-version"></select>
+          <label>实例目录</label><input class="field" id="wiz-dir" type="text" spellcheck="false">
+        </div>
+        <div class="hint-line" id="wiz-step2-hint"></div>
+      </div>
+      <div class="wiz-pane" data-wpane="3">
+        <div class="form-grid">
+          <label>Java 运行时</label><select class="field" id="wiz-java"></select>
+          <label>最大内存 (MB)</label><input class="field" id="wiz-mem" type="number" min="256" step="256" value="2048">
+          <label>JVM 参数</label><input class="field" id="wiz-jvm" type="text" placeholder="可选，如 -XX:+UseG1GC">
+        </div>
+        <div class="hint-line" id="wiz-step3-hint"></div>
+      </div>
+      <div class="wiz-pane" data-wpane="4">
+        <div class="confirm-box" id="wiz-summary"></div>
+        <div class="wiz-progress" id="wiz-progress-wrap">
+          <div class="bar"><div class="bar-fill" id="wiz-bar"></div></div>
+          <div class="wiz-status" id="wiz-status">等待开始</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-actions wiz-actions">
+      <button class="btn ghost" id="wiz-prev">上一步</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost" id="wiz-cancel">取消</button>
+      <button class="btn primary" id="wiz-next">下一步</button>
     </div>
   </div>
 </div>
