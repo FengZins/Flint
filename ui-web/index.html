@@ -44,7 +44,6 @@
         <div class="inst-head-row">
           <button class="link" id="back-home">← 主页</button>
           <div class="inst-title">
-            <img class="inst-icon" id="inst-icon" src="icons/vanilla.png" alt="" draggable="false">
             <div class="inst-title-txt">
               <h1 id="inst-name">—</h1>
               <div class="meta"><span id="inst-meta">—</span><span class="pill" id="inst-pill"><i class="dot"></i><span id="inst-pill-text">未启动</span></span></div>
@@ -62,6 +61,7 @@
         <button class="tab" data-tab="backups">备份</button>
         <button class="tab" data-tab="content">插件 / 模组</button>
         <button class="tab" data-tab="tunnel">穿透</button>
+        <span class="tab-ink" id="tab-ink"></span>
       </nav>
 
       <!-- 控制台 -->
@@ -263,21 +263,47 @@
     <!-- ============ 关于 ============ -->
     <section class="view page" id="view-about">
       <div class="page-inner">
-        <img class="about-icon" src="icon.png" alt="Flint" draggable="false">
-        <h1>Flint 弗林特</h1>
-        <p class="sub" id="about-ver">版本 —</p>
+        <div class="about-head">
+          <img class="about-icon" src="icon.png" alt="Flint" draggable="false">
+          <div>
+            <h1>Flint 弗林特</h1>
+            <p class="sub" id="about-ver">版本 —</p>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-title">关于</div>
-          <p class="p">一个极简的 Minecraft 开服器：8 种核心、Java 自动管理、插件与模组、备份、内网穿透。</p>
-          <p class="p muted">所有数据均保存在本机，不会上传服务器信息。</p>
+          <p class="p">一个极简的 Minecraft 开服器：8 种常用服务端核心、Java 自动管理、插件与模组安装、存档备份与内网穿透。</p>
+          <p class="p muted">本软件与 Microsoft、Mojang Studios 无任何隶属关系；所有数据都保存在本机数据目录，不会上传任何服务器信息。</p>
         </div>
-        <div class="card">
-          <div class="card-title">作者</div>
-          <div class="kv" id="about-author">—</div>
-          <div class="btn-row">
-            <button class="btn sm" id="about-github">GitHub 仓库</button>
-            <button class="btn sm" id="about-afdian">爱发电主页</button>
+
+        <div class="sec-title">贡献者</div>
+        <div class="card contrib-card">
+          <img class="avatar" src="afdian_avatar.png" alt="" draggable="false">
+          <div class="contrib-txt">
+            <div class="t" id="about-author-name">锋梓君</div>
+            <div class="d">开发者 · 正在创作 视频及其他</div>
           </div>
+          <button class="btn sm" id="about-sponsor-btn">赞助作者</button>
+        </div>
+
+        <div class="sec-title" id="sponsor-title">赞助</div>
+        <div class="sponsor-head">
+          <p class="sponsor-tag" id="sponsor-tag">软件制作不易，您的支持就是我们的动力！</p>
+          <div class="sponsor-links">
+            <button class="btn sm ink-pill" id="sponsor-afdian">爱发电</button>
+            <button class="btn sm primary" id="sponsor-go">前往赞助 ⚡</button>
+          </div>
+        </div>
+        <div class="sponsor-wall" id="sponsor-wall"></div>
+
+        <div class="sec-title">开源仓库</div>
+        <div class="card contrib-card">
+          <div class="contrib-txt">
+            <div class="t">GitHub · FengZins/Flint</div>
+            <div class="d">MIT 协议开源，欢迎 Star、提 Issue 和反馈问题。</div>
+          </div>
+          <button class="btn sm" id="about-github">打开仓库</button>
         </div>
       </div>
     </section>
@@ -303,19 +329,20 @@
     <div class="wiz-head">
       <div class="wiz-title">新建实例</div>
       <div class="wiz-steps" id="wiz-steps">
-        <span class="ws" data-s="1"><i>1</i>选择核心</span>
-        <span class="ws" data-s="2"><i>2</i>版本与目录</span>
+        <span class="ws" data-s="1"><i>1</i>服务器类型</span>
+        <span class="ws" data-s="2"><i>2</i>核心与版本</span>
         <span class="ws" data-s="3"><i>3</i>Java 与内存</span>
         <span class="ws" data-s="4"><i>4</i>确认安装</span>
       </div>
     </div>
     <div class="wiz-body">
       <div class="wiz-pane" data-wpane="1">
-        <div class="core-grid" id="wiz-cores"></div>
+        <div class="cat-list" id="wiz-cats"></div>
       </div>
       <div class="wiz-pane" data-wpane="2">
+        <div class="wiz-sub">服务器核心</div>
+        <div class="core-list" id="wiz-cores"></div>
         <div class="form-grid">
-          <label>核心</label><div class="kv-strong" id="wiz-core-label">—</div>
           <label>实例名称</label><input class="field" id="wiz-name" type="text" maxlength="40" placeholder="例如：生存服">
           <label>游戏版本</label><select class="field" id="wiz-version"></select>
           <label>实例目录</label><input class="field" id="wiz-dir" type="text" spellcheck="false">
@@ -323,7 +350,9 @@
         <div class="hint-line" id="wiz-step2-hint"></div>
       </div>
       <div class="wiz-pane" data-wpane="3">
+        <div class="wiz-banner" id="wiz-java-banner">—</div>
         <div class="form-grid">
+          <label>服务端核心</label><div class="kv-strong" id="wiz-core-summary">—</div>
           <label>Java 运行时</label><select class="field" id="wiz-java"></select>
           <label>最大内存 (MB)</label><input class="field" id="wiz-mem" type="number" min="256" step="256" value="2048">
           <label>JVM 参数</label><input class="field" id="wiz-jvm" type="text" placeholder="可选，如 -XX:+UseG1GC">

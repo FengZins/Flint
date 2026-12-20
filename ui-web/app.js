@@ -35,18 +35,33 @@
 
   /* ================= 常量 ================= */
   const CORES = [
-    { id: 'VANILLA', label: 'Vanilla', blurb: '官方原版，不带任何改动', icon: 'icons/vanilla.png' },
-    { id: 'PAPER', label: 'Paper', blurb: '性能好、支持插件，最常用的服务端', icon: 'icons/paper.png' },
-    { id: 'PURPUR', label: 'Purpur', blurb: '基于 Paper，可调项更多', icon: 'icons/purpur.png' },
-    { id: 'FOLIA', label: 'Folia', blurb: 'Paper 的分支，按区域多线程并行', icon: 'icons/folia.png' },
-    { id: 'LEAVES', label: 'Leaves', blurb: 'Paper 分支，偏向生电与性能优化', icon: 'icons/leaves.png' },
-    { id: 'SPIGOT', label: 'Spigot', blurb: 'Bukkit 的高性能分支，插件生态广', icon: 'icons/spigot.png' },
-    { id: 'BUKKIT', label: 'Bukkit', blurb: '经典 Bukkit 服务端，老插件兼容好', icon: 'icons/bukkit.png' },
-    { id: 'FABRIC', label: 'Fabric', blurb: '轻量模组加载器', icon: 'icons/fabric.png' },
+    { id: 'VANILLA', label: 'Vanilla', blurb: '官方原版，不带任何改动', rec: '适合原汁原味的生存' },
+    { id: 'PAPER', label: 'Paper', blurb: '性能好、支持插件，最常用的服务端', rec: '推荐 · 最常用' },
+    { id: 'PURPUR', label: 'Purpur', blurb: '基于 Paper，可调项更多', rec: '可调项更多' },
+    { id: 'FOLIA', label: 'Folia', blurb: 'Paper 的分支，按区域多线程并行', rec: '区域多线程' },
+    { id: 'LEAVES', label: 'Leaves', blurb: 'Paper 分支，偏向生电与性能优化', rec: '生电优化' },
+    { id: 'SPIGOT', label: 'Spigot', blurb: 'Bukkit 的高性能分支，插件生态广', rec: '老牌插件核心' },
+    { id: 'BUKKIT', label: 'Bukkit', blurb: '经典 Bukkit 服务端，老插件兼容好', rec: '经典兼容' },
+    { id: 'FABRIC', label: 'Fabric', blurb: '轻量模组加载器', rec: '轻量模组' },
   ];
   const coreInfo = (id) => CORES.find((c) => c.id === id) || CORES[0];
   const coreSupportsPlugins = (id) => ['PAPER', 'PURPUR', 'FOLIA', 'LEAVES', 'SPIGOT', 'BUKKIT'].includes(id);
   const coreSupportsMods = (id) => id === 'FABRIC';
+
+  // 服务器类型分类（参照 MSL 的服务器类型）
+  const ic = {
+    puzzle: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11h-1.5a2.5 2.5 0 0 1 0-5H19V4a2 2 0 0 0-2-2h-3v1.5a2.5 2.5 0 0 1-5 0V2H6a2 2 0 0 0-2 2v3h1.5a2.5 2.5 0 0 1 0 5H4v5a2 2 0 0 0 2 2h3v-1.5a2.5 2.5 0 0 1 5 0V19h3a2 2 0 0 0 2-2v-6z"/></svg>',
+    cube: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 3.5 7v10L12 21.5 20.5 17V7L12 2.5z"/><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10"/></svg>',
+    layers: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3.5 12.5 8.5 4.7 8.5-4.7"/><path d="m3.5 16.5 8.5 4.7 8.5-4.7"/></svg>',
+    chev: '<svg class="cat-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
+    crown: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-11 5.5 4L12 4l3.5 7L21 7l-1.6 9H4.6L3 7z"/></svg>',
+  };
+  const CATEGORIES = [
+    { id: 'plugin', label: '插件服务器', desc: '在服务端安装插件，客户端无需安装任何东西：Paper、Purpur、Folia、Leaves、Spigot、Bukkit', glyph: ic.puzzle, cores: ['PAPER', 'PURPUR', 'FOLIA', 'LEAVES', 'SPIGOT', 'BUKKIT'], rec: 'PAPER' },
+    { id: 'mod', label: '模组服务器', desc: '安装模组，客户端需要安装同款模组：Fabric', glyph: ic.cube, cores: ['FABRIC'], rec: 'FABRIC' },
+    { id: 'vanilla', label: '原版服务器', desc: '官方原版，不带任何改动，适合原汁原味的生存', glyph: ic.layers, cores: ['VANILLA'], rec: 'VANILLA' },
+  ];
+  const catById = (id) => CATEGORIES.find((c) => c.id === id) || CATEGORIES[0];
 
   function reqJava(v) {
     if (!v) return 21;
@@ -99,7 +114,6 @@
     preview: $('#preview'),
     instName: $('#inst-name'),
     instMeta: $('#inst-meta'),
-    instIcon: $('#inst-icon'),
     pill: $('#inst-pill'),
     pillText: $('#inst-pill-text'),
     btnStart: $('#btn-start'),
@@ -114,14 +128,17 @@
     modalAlt: $('#modal-alt'),
     toast: $('#toast'),
     nav: $('#topnav'),
+    tabInk: $('#tab-ink'),
     wizMask: $('#wiz-mask'),
+    wizCats: $('#wiz-cats'),
     wizCores: $('#wiz-cores'),
     wizSteps: $('#wiz-steps'),
     wizVersion: $('#wiz-version'),
     wizName: $('#wiz-name'),
     wizDir: $('#wiz-dir'),
-    wizCoreLabel: $('#wiz-core-label'),
     wizStep2Hint: $('#wiz-step2-hint'),
+    wizJavaBanner: $('#wiz-java-banner'),
+    wizCoreSummary: $('#wiz-core-summary'),
     wizJava: $('#wiz-java'),
     wizMem: $('#wiz-mem'),
     wizJvm: $('#wiz-jvm'),
@@ -250,10 +267,8 @@
       return;
     }
     els.instList.innerHTML = S.instances.map((it) => {
-      const ci = coreInfo(it.core);
       return `
       <div class="inst-row ${it.id === S.viewedId ? 'sel' : ''}" data-id="${esc(it.id)}">
-        <img class="inst-icon-sm" src="${ci.icon}" alt="" draggable="false">
         <div class="txt">
           <div class="name">${esc(it.name)}</div>
           <div class="sub">${esc(it.coreLabel)} ${esc(it.mcVersion)}</div>
@@ -274,13 +289,18 @@
         </div>`;
       return;
     }
-    const ci = coreInfo(it.core);
     const active = it.state === 'RUNNING' || it.state === 'STARTING';
     els.preview.innerHTML = `
       <div class="preview-inner">
-        <img class="preview-icon" src="${ci.icon}" alt="" draggable="false">
+        <span class="preview-badge"><span class="dot ${esc(it.state)}" style="width:7px;height:7px;border-radius:50%;display:inline-block;background:${it.state === 'RUNNING' ? 'var(--green)' : it.state === 'STARTING' || it.state === 'STOPPING' ? 'var(--amber)' : '#c4c4cc'}"></span>${stateLabel(it.state)}</span>
         <h2>${esc(it.name)}</h2>
-        <p class="sub">${esc(it.coreLabel)} ${esc(it.mcVersion)} · 端口 ${esc(it.port)} · ${stateLabel(it.state)}</p>
+        <p class="sub">${esc(it.coreLabel)} ${esc(it.mcVersion)}</p>
+        <div class="preview-stats">
+          <div class="preview-stat"><b>${esc(it.coreLabel)}</b><span>服务端核心</span></div>
+          <div class="preview-stat"><b>${esc(it.mcVersion)}</b><span>游戏版本</span></div>
+          <div class="preview-stat"><b>${esc(it.port)}</b><span>端口</span></div>
+          <div class="preview-stat"><b>${esc(it.maxMemMb)} MB</b><span>最大内存</span></div>
+        </div>
         <div class="preview-btns">
           <button class="btn primary" data-act="enter">进入实例</button>
           <button class="btn" data-act="${active ? 'stop' : 'start'}">${active ? '停止' : '启动'}</button>
@@ -326,6 +346,7 @@
     S.tab = tab;
     $$('#inst-tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     $$('#view-instance .tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === tab));
+    moveTabInk();
     if (!S.currentId) return;
     if (tab === 'console') loadLogs(S.currentId);
     if (tab === 'players') loadPlayers();
@@ -334,6 +355,17 @@
     if (tab === 'content') prepareContentTab();
     if (tab === 'tunnel') fillTunnelTab();
   }
+  function moveTabInk() {
+    const ink = els.tabInk;
+    const active = $('#inst-tabs .tab.active');
+    if (!ink || !active) return;
+    const nav = $('#inst-tabs');
+    if (!nav.clientWidth) { ink.style.opacity = '0'; return; }
+    ink.style.width = active.offsetWidth + 'px';
+    ink.style.transform = 'translateX(' + active.offsetLeft + 'px)';
+    ink.style.opacity = '1';
+  }
+  window.addEventListener('resize', () => { if (S.view === 'instance') moveTabInk(); });
   $('#inst-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('.tab');
     if (b) setTab(b.dataset.tab);
@@ -390,10 +422,8 @@
   function renderInstance() {
     const it = instById(S.currentId);
     if (!it) return;
-    const ci = coreInfo(it.core);
     els.instName.textContent = it.name;
     els.instMeta.textContent = `${it.coreLabel} ${it.mcVersion} · 端口 ${it.port}`;
-    els.instIcon.src = ci.icon;
     const st = it.state;
     els.pill.className = 'pill ' + st;
     els.pillText.textContent = st === 'RUNNING' ? '运行中 · ' + fmtUptime(it.uptime) : stateLabel(st);
@@ -957,21 +987,77 @@
     }
   });
 
-  /* ================= 关于 / 页面渲染 ================= */
+  /* ================= 关于 / 页面渲染 / 赞助 ================= */
+  const sponsorState = { loaded: false, list: [], data: null };
+
   function renderPages() {
     $('#about-ver').textContent = '版本 ' + (S.version || '—');
-    $('#about-author').textContent = '作者：' + (S.author || '—');
+    $('#about-author-name').textContent = S.author || '锋梓君';
     $('#settings-java').textContent = S.javas.length ? ('已检测到：' + S.javas.join(' / ')) : '未检测到可用的 Java';
     $('#settings-dir').textContent = '数据目录：' + (S.dataDir || '—');
   }
-  $('#about-github').addEventListener('click', () => { if (S.github && window.flint && window.flint.openExternal) window.flint.openExternal(S.github); });
-  $('#about-afdian').addEventListener('click', () => { if (S.afdian && window.flint && window.flint.openExternal) window.flint.openExternal(S.afdian); });
+  function openExternal(url) {
+    if (!url) return;
+    if (window.flint && window.flint.openExternal) window.flint.openExternal(url);
+    else window.open(url, '_blank');
+  }
+  async function loadSponsors() {
+    if (sponsorState.loaded) return;
+    sponsorState.loaded = true;
+    try {
+      const r = await fetch('sponsors.json', { cache: 'no-store' });
+      if (r.ok) sponsorState.data = await r.json();
+    } catch (e) { sponsorState.data = null; }
+    renderSponsors();
+  }
+  function renderSponsors() {
+    const d = sponsorState.data || {};
+    const list = Array.isArray(d.sponsors) ? d.sponsors.slice() : [];
+    $('#sponsor-title').textContent = d.title || '赞助';
+    $('#sponsor-tag').textContent = d.subtitle || '软件制作不易，您的支持就是我们的动力！';
+    const wall = $('#sponsor-wall');
+    const tierName = (s) => s.tier === 'gold' ? '金牌赞助者' : (s.tier === 'silver' ? '银牌赞助者' : '赞助者');
+    const fmtAmt = (n) => '¥' + Number(n || 0).toLocaleString();
+    const cards = list
+      .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0))
+      .map((s) => {
+        const gold = s.tier === 'gold';
+        const av = s.avatar
+          ? `<img class="sp-avatar" src="${esc(s.avatar)}" alt="" draggable="false" referrerpolicy="no-referrer">`
+          : `<span class="sp-avatar">${esc((s.name || '?').slice(0, 1))}</span>`;
+        return `
+        <div class="sp-card ${gold ? 'gold' : ''}">
+          ${av}
+          <div class="sp-info">
+            <div class="sp-name">${gold ? ic.crown : ''}${esc(s.name || '匿名')}</div>
+            <div class="sp-tier">${esc(s.note || tierName(s))}</div>
+          </div>
+          <div class="sp-amt">${fmtAmt(s.amount)}</div>
+        </div>`;
+      }).join('');
+    wall.innerHTML = cards || `
+      <div class="sp-empty">
+        <img src="afdian_qr.png" alt="" draggable="false">
+        <div>
+          <div class="t">还没有赞助记录</div>
+          <div class="d">用爱发电扫一扫右侧二维码，或点击「前往赞助」支持作者。名单可在 sponsors.json 里维护。</div>
+        </div>
+      </div>`;
+  }
+  function sponsorUrl() {
+    return (sponsorState.data && sponsorState.data.afdianUrl) || S.afdian || '';
+  }
+  $('#about-sponsor-btn').addEventListener('click', () => openExternal(sponsorUrl()));
+  $('#sponsor-afdian').addEventListener('click', () => openExternal(sponsorUrl()));
+  $('#sponsor-go').addEventListener('click', () => openExternal(sponsorUrl()));
+  $('#about-github').addEventListener('click', () => openExternal(S.github || 'https://github.com/FengZins/Flint'));
 
   /* ================= 新建实例向导 ================= */
   $('#btn-new').addEventListener('click', () => openWizard());
 
   const W = {
     step: 1,
+    cat: null,
     core: null,
     versions: [],
     version: '',
@@ -984,6 +1070,7 @@
 
   function openWizard() {
     W.step = 1;
+    W.cat = null;
     W.core = null;
     W.versions = [];
     W.version = '';
@@ -992,6 +1079,7 @@
     W.nameTouched = false;
     W.installing = false;
     S.installStatus = { phase: '', status: '', done: 0, total: -1, error: '' };
+    renderWizCats();
     renderWizCores();
     $('#wiz-name').value = '';
     $('#wiz-dir').value = '';
@@ -1000,27 +1088,69 @@
     els.wizVersion.innerHTML = '';
     els.wizMem.value = (S.settings && S.settings.defaultMaxMemMb) || 2048;
     els.wizMask.classList.add('show');
-    if (!S.settings) loadSettings().then(() => { if (!els.wizMem.value) els.wizMem.value = 2048; });
-    updateWizard();
+    updateWizard(0);
     if (!S.settings) {
       loadSettings().then(() => {
-        if (W.step === 3) { els.wizMem.value = (S.settings && S.settings.defaultMaxMemMb) || 2048; }
+        if (!els.wizMem.value || els.wizMem.value === '2048') {
+          els.wizMem.value = (S.settings && S.settings.defaultMaxMemMb) || 2048;
+        }
       });
     }
     if (!S.instances.length && !S.dataDir) refreshState().catch(() => {});
   }
 
-  function renderWizCores() {
-    els.wizCores.innerHTML = CORES.map((c) => `
-      <button class="core-card ${W.core === c.id ? 'sel' : ''}" data-core="${c.id}">
-        <img src="${c.icon}" alt="" draggable="false">
-        <span class="cn">${c.label}</span>
-        <span class="cb">${esc(c.blurb)}</span>
+  function renderWizCats() {
+    els.wizCats.innerHTML = CATEGORIES.map((c) => `
+      <button class="cat-card ${W.cat === c.id ? 'sel' : ''}" data-cat="${c.id}">
+        <span class="cat-glyph">${c.glyph}</span>
+        <span class="cat-txt">
+          <span class="cat-t">${esc(c.label)}</span>
+          <span class="cat-d" style="display:block">${esc(c.desc)}</span>
+        </span>
+        ${ic.chev}
       </button>`).join('');
   }
-  els.wizCores.addEventListener('click', (e) => {
-    const b = e.target.closest('.core-card');
+  els.wizCats.addEventListener('click', (e) => {
+    const b = e.target.closest('.cat-card');
     if (!b || W.installing) return;
+    W.cat = b.dataset.cat;
+    const cat = catById(W.cat);
+    W.core = cat.rec || cat.cores[0];
+    renderWizCats();
+    renderWizCores();
+    updateWizard();
+  });
+
+  function renderWizCores() {
+    if (!W.cat) { els.wizCores.innerHTML = ''; return; }
+    const cat = catById(W.cat);
+    if (cat.cores.length === 1) {
+      const c = coreInfo(cat.cores[0]);
+      els.wizCores.innerHTML = `
+        <button class="core-row single sel" style="grid-column: 1 / -1" data-core="${c.id}">
+          <span class="core-radio"></span>
+          <span class="cinfo"><span class="ct">${esc(c.label)}（${esc(cat.label)}）</span>
+          <span class="cd" style="display:block">${esc(c.blurb)}</span></span>
+        </button>`;
+      return;
+    }
+    els.wizCores.innerHTML = cat.cores.map((id) => {
+      const c = coreInfo(id);
+      return `
+      <button class="core-row ${W.core === id ? 'sel' : ''}" data-core="${c.id}">
+        <span class="core-radio"></span>
+        <span class="cinfo">
+          <span class="ct">${esc(c.label)} <span style="font-weight:400;color:var(--faint);font-size:11.5px">· ${esc(c.blurb)}</span></span>
+          <span class="cd" style="display:block">${esc(c.rec)}</span>
+        </span>
+      </button>`;
+    }).join('');
+  }
+  els.wizCores.addEventListener('click', (e) => {
+    const b = e.target.closest('.core-row');
+    if (!b || W.installing) return;
+    const cat = catById(W.cat);
+    if (cat.cores.length === 1) return;
     W.core = b.dataset.core;
     renderWizCores();
     updateWizard();
@@ -1094,6 +1224,9 @@
   function fillWizJava() {
     const req = reqJava(W.version);
     const sel = els.wizJava;
+    const core = coreInfo(W.core);
+    els.wizCoreSummary.textContent = core.label.toLowerCase() + '-' + (W.version || '—');
+    els.wizJavaBanner.textContent = '根据你的选择，推荐 Java ' + req + ' 及以上（' + core.label + ' ' + (W.version || '') + '）。';
     sel.innerHTML = S.javaList.map((j) =>
       `<option value="${esc(j.path)}">${esc(j.label)}（Java ${j.major}）</option>`).join('');
     if (!S.javaList.length) {
@@ -1107,7 +1240,7 @@
       sel.value = pick.path;
       const hint = els.wizStep3Hint;
       if (best) {
-        hint.textContent = `版本 ${W.version} 建议使用 Java ${req} 或更高，已自动选择可用的 Java。`;
+        hint.textContent = `已按推荐自动选择 Java ${best.major}，后续可随时在「配置」里更改。`;
         hint.className = 'hint-line';
       } else {
         hint.textContent = `注意：${W.version} 需要 Java ${req}+，当前检测到的 Java 都偏低，可能无法启动。`;
@@ -1116,8 +1249,21 @@
     }
   }
 
-  function updateWizard() {
-    $$('.wiz-pane').forEach((p) => p.classList.toggle('active', Number(p.dataset.wpane) === W.step));
+  let lastWizStep = 1;
+  function updateWizard(prev) {
+    const prevStep = typeof prev === 'number' ? prev : lastWizStep;
+    const activeChanged = prevStep !== W.step;
+    lastWizStep = W.step;
+    $$('.wiz-pane').forEach((p) => {
+      const on = Number(p.dataset.wpane) === W.step;
+      p.classList.toggle('active', on);
+      if (on && activeChanged) {
+        p.classList.remove('anim', 'back');
+        void p.offsetWidth;
+        if (W.step < prevStep) p.classList.add('back');
+        p.classList.add('anim');
+      }
+    });
     $$('#wiz-steps .ws').forEach((s) => {
       const n = Number(s.dataset.s);
       s.classList.toggle('active', n === W.step);
@@ -1135,11 +1281,9 @@
       els.wizNext.textContent = '下一步';
       els.wizNext.disabled = false;
     }
-    if (W.step === 1) els.wizNext.disabled = !W.core;
+    if (W.step === 1) els.wizNext.disabled = !W.cat;
 
     if (W.step === 2) {
-      const c = coreInfo(W.core);
-      els.wizCoreLabel.textContent = c.label + ' · ' + c.blurb;
       els.wizNext.disabled = W.loadingVersions || !W.version;
       if (!W.nameTouched && !els.wizName.value) {
         els.wizName.value = autoName();
@@ -1219,7 +1363,7 @@
   els.wizNext.addEventListener('click', async () => {
     if (W.installing) return;
     if (W.step === 1) {
-      if (!W.core) return;
+      if (!W.cat) return;
       W.step = 2;
       updateWizard();
       loadWizVersions();
@@ -1340,6 +1484,7 @@
 
   /* ================= 启动 ================= */
   initShell();
+  loadSponsors();
   refreshState().then(() => {
     connectSSE();
     showView('home');

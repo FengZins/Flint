@@ -405,6 +405,7 @@ public final class BridgeServer {
                 Files.createDirectories(dir);
                 CoreInstaller.install(fType, fVersion, dir, fJava.path(), (status, done, total) ->
                         broadcastInstall("progress", status, done, total, null, null));
+                preseedVanillaCache(dir);
 
                 LinkedHashMap<String, String> defaults = new LinkedHashMap<>();
                 defaults.put("motd", name);
@@ -440,6 +441,86 @@ public final class BridgeServer {
         } catch (Exception e) {
             installing = false;
             sendJson(ex, 200, Map.of("ok", false, "error", friendly(e)));
+        }
+    }
+
+    /**
+     * Paper / Purpur / Folia 的 server.jar 是 Paperclip 引导包，首次启动需要下载原版服务端到 cache/。
+     * 安装完成后按包内 META-INF/download-context 预下载（优先 BMCLAPI 镜像，失败回退官方），
+     * 避免用户首次启动时因 Mojang 直连超时而启动失败。
+     */
+    private static void preseedVanillaCache(Path dir) {
+        try {
+            Path jar = dir.resolve("server.jar");
+            if (!Files.isRegularFile(jar)) {
+                return;
+            }
+            String line = null;
+            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(jar.toFile())) {
+                java.util.zip.ZipEntry e = zf.getEntry("META-INF/download-context");
+                if (e == null) {
+                    return;
+                }
+                try (InputStream in = zf.getInputStream(e)) {
+                    line = new String(in.readAllBytes(), StandardCharsets.UTF_8).trim();
+                }
+            }
+            if (line == null || line.isBlank()) {
+                return;
+            }
+            Path cacheDir = dir.resolve("cache");
+            Files.createDirectories(cacheDir);
+            for (String ln : line.split("\\R")) {
+                String[] p = ln.split("\t");
+                if (p.length != 3) {
+                    continue;
+                }
+                String hash = p[0].trim();
+                String url = p[1].trim();
+                String fn = p[2].trim();
+                if (hash.isEmpty() || url.isEmpty() || fn.isEmpty()
+                        || fn.contains("/") || fn.contains("\\") || fn.contains("..")) {
+                    continue;
+                }
+                Path out = cacheDir.resolve(fn);
+                if (Files.isRegularFile(out) && hash.equalsIgnoreCase(sha256Of(out))) {
+                    continue;
+                }
+                List<String> urls = new ArrayList<>();
+                if (url.startsWith("https://piston-data.mojang.com/")) {
+                    urls.add(url.replace("https://piston-data.mojang.com", "https://bmclapi2.bangbang93.com"));
+                }
+                urls.add(url);
+                for (String u : urls) {
+                    try {
+                        Downloader.download(u, out, -1, null);
+                        if (hash.equalsIgnoreCase(sha256Of(out))) {
+                            break;
+                        }
+                        Files.deleteIfExists(out);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String sha256Of(Path file) {
+        try (InputStream in = Files.newInputStream(file)) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                md.update(buf, 0, n);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (byte b : md.digest()) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
         }
     }
 
