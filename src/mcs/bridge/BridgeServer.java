@@ -1358,6 +1358,7 @@ public final class BridgeServer {
             return;
         }
         ex.getResponseHeaders().set("Content-Type", contentType(path));
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
         ex.sendResponseHeaders(200, data.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(data);

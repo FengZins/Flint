@@ -28,7 +28,7 @@ public class AppSettings {
     public int flintNodePort = 7000;
     public String flintNodeToken = "";
     public boolean bgEnabled = true;
-    public int bgOpacity = 28;
+    public int bgOpacity = 45;
 
     public static synchronized AppSettings get() {
         if (instance == null) {
@@ -67,9 +67,13 @@ public class AppSettings {
         flintNodePort = parseInt(p.getProperty("flintNodePort"), 7000);
         flintNodeToken = p.getProperty("flintNodeToken", "").trim();
         bgEnabled = Boolean.parseBoolean(p.getProperty("bgEnabled", "true"));
-        bgOpacity = parseInt(p.getProperty("bgOpacity"), 28);
+        bgOpacity = parseInt(p.getProperty("bgOpacity"), 45);
         if (bgOpacity < 0 || bgOpacity > 100) {
-            bgOpacity = 28;
+            bgOpacity = 45;
+        }
+        // 旧默认值 28 一次性迁移到 45（此前未提供滑块，28 必定是旧默认值）
+        if (bgOpacity == 28) {
+            bgOpacity = 45;
         }
         if (consoleFontSize < 11 || consoleFontSize > 18) {
             consoleFontSize = 13;

@@ -22,7 +22,7 @@
   window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
   // 防御：移除任何非本应用注入的顶层悬浮元素（如浏览器/系统的滚动提示）
-  const OWN_IDS = new Set(['modal-mask', 'wiz-mask', 'toast']);
+  const OWN_IDS = new Set(['bg-layer', 'modal-mask', 'wiz-mask', 'toast']);
   const cleanForeign = () => {
     for (const el of Array.from(document.body.children)) {
       if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
@@ -242,7 +242,8 @@
   function applyAppearance() {
     const s = S.settings || {};
     const on = s.bgEnabled !== false;
-    const op = Number.isFinite(Number(s.bgOpacity)) ? Number(s.bgOpacity) : 28;
+    const op = Number.isFinite(Number(s.bgOpacity)) ? Number(s.bgOpacity) : 45;
+    document.body.classList.toggle('bg-off', !on);
     document.body.classList.toggle('has-bg', on);
     document.documentElement.style.setProperty('--bg-opacity', String(Math.max(0, Math.min(100, op)) / 100));
   }
@@ -982,7 +983,7 @@
     $('#st-reduce').checked = !!s.reduceMotion;
     $('#st-confirm').checked = !!s.confirmOnExit;
     const bgOn = s.bgEnabled !== false;
-    const op = Number.isFinite(Number(s.bgOpacity)) ? Number(s.bgOpacity) : 28;
+    const op = Number.isFinite(Number(s.bgOpacity)) ? Number(s.bgOpacity) : 45;
     $('#st-bg').checked = bgOn;
     $('#st-bg-opacity').value = String(op);
     $('#st-bg-opacity-val').textContent = op + '%';
