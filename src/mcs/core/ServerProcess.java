@@ -152,6 +152,9 @@ public class ServerProcess {
                 append("服务器已停止", Kind.SYSTEM);
             } else {
                 append("服务器进程已退出（退出码 " + code + "）", Kind.SYSTEM);
+                if (code == 5) {
+                    append("提示：当前软件进程受限（无法派生服务器进程）。请关闭软件后，双击 Flint-Web.bat 或桌面快捷方式重新打开，再点击启动。", Kind.SYSTEM);
+                }
                 String hint = diagnose();
                 if (hint != null) {
                     append("崩溃诊断：" + hint, Kind.SYSTEM);
