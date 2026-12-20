@@ -43,10 +43,11 @@
     { id: 'SPIGOT', label: 'Spigot', blurb: 'Bukkit 的高性能分支，插件生态广', rec: '老牌插件核心' },
     { id: 'BUKKIT', label: 'Bukkit', blurb: '经典 Bukkit 服务端，老插件兼容好', rec: '经典兼容' },
     { id: 'FABRIC', label: 'Fabric', blurb: '轻量模组加载器', rec: '轻量模组' },
+    { id: 'FORGE', label: 'Forge', blurb: '老牌模组加载器，模组生态最全', rec: '模组生态最全' },
   ];
   const coreInfo = (id) => CORES.find((c) => c.id === id) || CORES[0];
   const coreSupportsPlugins = (id) => ['PAPER', 'PURPUR', 'FOLIA', 'LEAVES', 'SPIGOT', 'BUKKIT'].includes(id);
-  const coreSupportsMods = (id) => id === 'FABRIC';
+  const coreSupportsMods = (id) => id === 'FABRIC' || id === 'FORGE';
 
   // 服务器类型分类（参照 MSL 的服务器类型）
   const ic = {
@@ -58,7 +59,7 @@
   };
   const CATEGORIES = [
     { id: 'plugin', label: '插件服务器', desc: '在服务端安装插件，客户端无需安装任何东西：Paper、Purpur、Folia、Leaves、Spigot、Bukkit', glyph: ic.puzzle, cores: ['PAPER', 'PURPUR', 'FOLIA', 'LEAVES', 'SPIGOT', 'BUKKIT'], rec: 'PAPER' },
-    { id: 'mod', label: '模组服务器', desc: '安装模组，客户端需要安装同款模组：Fabric', glyph: ic.cube, cores: ['FABRIC'], rec: 'FABRIC' },
+    { id: 'mod', label: '模组服务器', desc: '安装模组，客户端需要安装同款模组：Fabric（轻量）、Forge（生态最全）', glyph: ic.cube, cores: ['FABRIC', 'FORGE'], rec: 'FABRIC' },
     { id: 'vanilla', label: '原版服务器', desc: '官方原版，不带任何改动，适合原汁原味的生存', glyph: ic.layers, cores: ['VANILLA'], rec: 'VANILLA' },
   ];
   const catById = (id) => CATEGORIES.find((c) => c.id === id) || CATEGORIES[0];
@@ -233,9 +234,17 @@
     if (S.view === 'instance') renderInstance();
     renderPages();
     applyReduceMotion();
+    applyAppearance();
   }
   function applyReduceMotion() {
     document.body.classList.toggle('reduce-motion', !!(S.settings && S.settings.reduceMotion));
+  }
+  function applyAppearance() {
+    const s = S.settings || {};
+    const on = s.bgEnabled !== false;
+    const op = Number.isFinite(Number(s.bgOpacity)) ? Number(s.bgOpacity) : 28;
+    document.body.classList.toggle('has-bg', on);
+    document.documentElement.style.setProperty('--bg-opacity', String(Math.max(0, Math.min(100, op)) / 100));
   }
 
   /* ================= 视图切换 ================= */
@@ -264,8 +273,12 @@
     els.instCount.textContent = S.instances.length;
     if (!S.instances.length) {
       els.instList.innerHTML = '<div class="empty-list">还没有实例，点右上角「新建实例」创建一个。</div>';
+      S._listKey = 'empty';
       return;
     }
+    const key = S.instances.map((i) => [i.id, i.name, i.coreLabel, i.mcVersion, i.state, i.id === S.viewedId ? 1 : 0].join('|')).join(';');
+    if (S._listKey === key) return;
+    S._listKey = key;
     els.instList.innerHTML = S.instances.map((it) => {
       return `
       <div class="inst-row ${it.id === S.viewedId ? 'sel' : ''}" data-id="${esc(it.id)}">
@@ -281,6 +294,8 @@
   function renderPreview() {
     const it = instById(S.viewedId);
     if (!it) {
+      if (S._previewKey === 'empty') return;
+      S._previewKey = 'empty';
       els.preview.innerHTML = `
         <div class="preview-inner">
           <h2>还没有实例</h2>
@@ -290,6 +305,9 @@
       return;
     }
     const active = it.state === 'RUNNING' || it.state === 'STARTING';
+    const key = [it.id, it.name, it.coreLabel, it.mcVersion, it.port, it.maxMemMb, it.state].join('|');
+    if (S._previewKey === key) return;
+    S._previewKey = key;
     els.preview.innerHTML = `
       <div class="preview-inner">
         <span class="preview-badge"><span class="dot ${esc(it.state)}" style="width:7px;height:7px;border-radius:50%;display:inline-block;background:${it.state === 'RUNNING' ? 'var(--green)' : it.state === 'STARTING' || it.state === 'STOPPING' ? 'var(--amber)' : '#c4c4cc'}"></span>${stateLabel(it.state)}</span>
@@ -963,7 +981,24 @@
     $('#st-tuna').checked = !!s.preferTunaJava;
     $('#st-reduce').checked = !!s.reduceMotion;
     $('#st-confirm').checked = !!s.confirmOnExit;
+    const bgOn = s.bgEnabled !== false;
+    const op = Number.isFinite(Number(s.bgOpacity)) ? Number(s.bgOpacity) : 28;
+    $('#st-bg').checked = bgOn;
+    $('#st-bg-opacity').value = String(op);
+    $('#st-bg-opacity-val').textContent = op + '%';
+    $('#st-bg-opacity').disabled = !bgOn;
   }
+  $('#st-bg').addEventListener('change', () => {
+    $('#st-bg-opacity').disabled = !$('#st-bg').checked;
+    S.settings = Object.assign({}, S.settings || {}, { bgEnabled: $('#st-bg').checked });
+    applyAppearance();
+  });
+  $('#st-bg-opacity').addEventListener('input', () => {
+    const v = parseInt($('#st-bg-opacity').value, 10) || 0;
+    $('#st-bg-opacity-val').textContent = v + '%';
+    S.settings = Object.assign({}, S.settings || {}, { bgOpacity: v });
+    applyAppearance();
+  });
   $('#st-save').addEventListener('click', async () => {
     const hint = $('#st-hint');
     try {
@@ -975,10 +1010,14 @@
         preferTunaJava: $('#st-tuna').checked,
         reduceMotion: $('#st-reduce').checked,
         confirmOnExit: $('#st-confirm').checked,
+        bgEnabled: $('#st-bg').checked,
+        bgOpacity: parseInt($('#st-bg-opacity').value, 10) || 0,
       });
       if (!r.ok) throw new Error(r.error || '保存失败');
       await loadSettings();
       applyReduceMotion();
+      applyAppearance();
+      fillSettingsForm();
       hint.textContent = '设置已保存';
       hint.className = 'hint-line ok';
     } catch (e) {
@@ -1488,6 +1527,6 @@
   refreshState().then(() => {
     connectSSE();
     showView('home');
-    loadSettings().then(() => applyReduceMotion());
+    loadSettings().then(() => { applyReduceMotion(); applyAppearance(); });
   });
 })();

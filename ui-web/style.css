@@ -35,6 +35,15 @@ h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; color: var(--ink); lett
 p { margin: 0; }
 img { -webkit-user-drag: none; }
 
+/* ---------- 背景图 ---------- */
+.bg-layer {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background: var(--bg); opacity: 0; transition: opacity .5s ease;
+}
+.bg-layer img { width: 100%; height: 100%; object-fit: cover; object-position: 72% 24%; display: block; }
+body.has-bg .bg-layer { opacity: var(--bg-opacity, .28); }
+.app { position: relative; z-index: 1; height: 100vh; }
+
 /* ---------- 顶栏（同时充当无边框窗口的拖动条） ---------- */
 .topbar {
   height: 54px; display: flex; align-items: center;
@@ -540,6 +549,61 @@ select.field { cursor: pointer; }
 ::-webkit-scrollbar-thumb { background: #d9d9de; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: #c4c4cc; background-clip: content-box; border: 2px solid transparent; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- 背景开启时的半透明玻璃表面 ---------- */
+body.has-bg {
+  --panel: rgba(255, 255, 255, .80);
+  --line: rgba(226, 226, 234, .82);
+  --soft: rgba(244, 244, 247, .70);
+  --soft2: rgba(236, 236, 241, .78);
+}
+body.has-bg .topbar { background: rgba(255, 255, 255, .72); backdrop-filter: blur(18px) saturate(1.15); }
+body.has-bg .inst-head, body.has-bg .tabs { background: rgba(255, 255, 255, .70); backdrop-filter: blur(18px) saturate(1.15); }
+body.has-bg .preview { background: rgba(255, 255, 255, .36); border: 1px solid rgba(255, 255, 255, .55); backdrop-filter: blur(3px); }
+body.has-bg .preview::before { opacity: .65; }
+body.has-bg .preview-badge, body.has-bg .preview-stat { background: rgba(255, 255, 255, .74); backdrop-filter: blur(8px); }
+body.has-bg .card { background: rgba(255, 255, 255, .76); backdrop-filter: blur(14px) saturate(1.08); }
+body.has-bg .inst-row:hover { background: rgba(255, 255, 255, .46); }
+body.has-bg .inst-row.sel { background: rgba(255, 255, 255, .78); backdrop-filter: blur(10px); }
+body.has-bg .field, body.has-bg input.field { background: rgba(255, 255, 255, .84); }
+body.has-bg .console { background: rgba(255, 255, 255, .84); backdrop-filter: blur(10px); }
+body.has-bg .console-input input { background: rgba(255, 255, 255, .84); }
+body.has-bg .list-row { background: rgba(255, 255, 255, .74); }
+body.has-bg .modal { background: rgba(255, 255, 255, .96); }
+body.has-bg .confirm-box { background: rgba(244, 244, 247, .82); }
+body.has-bg .frp-log { background: rgba(250, 250, 250, .72); }
+
+/* ---------- 滑条 ---------- */
+.range {
+  -webkit-appearance: none; appearance: none; width: 230px; height: 4px; border-radius: 4px;
+  background: #dcdce2; outline: none; cursor: pointer; padding: 0; margin: 0;
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 16px; height: 16px; border-radius: 50%; background: var(--ink);
+  border: 3px solid #fff; box-shadow: 0 1px 5px rgba(9, 9, 11, .28);
+  transition: transform .18s var(--spring), box-shadow .18s ease;
+}
+.range:hover::-webkit-slider-thumb { transform: scale(1.14); box-shadow: 0 2px 8px rgba(9, 9, 11, .3); }
+.range:active::-webkit-slider-thumb { transform: scale(1.04); }
+.range-val { font-size: 12.5px; color: var(--muted); min-width: 40px; font-variant-numeric: tabular-nums; }
+
+/* ---------- 入场错落动画 ---------- */
+@keyframes rowIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.view.enter .inst-row { animation: rowIn .32s var(--ease) both; }
+.view.enter .inst-row:nth-child(2) { animation-delay: .035s; }
+.view.enter .inst-row:nth-child(3) { animation-delay: .07s; }
+.view.enter .inst-row:nth-child(4) { animation-delay: .105s; }
+.view.enter .inst-row:nth-child(5) { animation-delay: .14s; }
+.view.enter .card { animation: rowIn .34s var(--ease) both; }
+.view.enter .card:nth-of-type(2) { animation-delay: .04s; }
+.view.enter .card:nth-of-type(3) { animation-delay: .08s; }
+.view.enter .card:nth-of-type(4) { animation-delay: .12s; }
+.brand-logo { transition: transform .22s var(--spring), opacity .18s ease; }
+.brand:hover .brand-logo { transform: scale(1.04); opacity: .86; }
+.btn:focus-visible, .tab:focus-visible, .nav-item:focus-visible, .cat-card:focus-visible, .core-row:focus-visible, .range:focus-visible {
+  outline: 2px solid rgba(9, 9, 11, .5); outline-offset: 2px;
+}
 
 /* ---------- 减少动效 ---------- */
 body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after { animation: none !important; transition: none !important; }

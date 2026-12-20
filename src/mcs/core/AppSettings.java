@@ -27,6 +27,8 @@ public class AppSettings {
     public String flintNodeAddr = "";
     public int flintNodePort = 7000;
     public String flintNodeToken = "";
+    public boolean bgEnabled = true;
+    public int bgOpacity = 28;
 
     public static synchronized AppSettings get() {
         if (instance == null) {
@@ -64,6 +66,11 @@ public class AppSettings {
         flintNodeAddr = p.getProperty("flintNodeAddr", "").trim();
         flintNodePort = parseInt(p.getProperty("flintNodePort"), 7000);
         flintNodeToken = p.getProperty("flintNodeToken", "").trim();
+        bgEnabled = Boolean.parseBoolean(p.getProperty("bgEnabled", "true"));
+        bgOpacity = parseInt(p.getProperty("bgOpacity"), 28);
+        if (bgOpacity < 0 || bgOpacity > 100) {
+            bgOpacity = 28;
+        }
         if (consoleFontSize < 11 || consoleFontSize > 18) {
             consoleFontSize = 13;
         }
@@ -85,6 +92,8 @@ public class AppSettings {
         p.setProperty("flintNodeAddr", flintNodeAddr == null ? "" : flintNodeAddr.trim());
         p.setProperty("flintNodePort", String.valueOf(flintNodePort));
         p.setProperty("flintNodeToken", flintNodeToken == null ? "" : flintNodeToken.trim());
+        p.setProperty("bgEnabled", String.valueOf(bgEnabled));
+        p.setProperty("bgOpacity", String.valueOf(bgOpacity));
         try {
             if (file.getParent() != null) {
                 Files.createDirectories(file.getParent());

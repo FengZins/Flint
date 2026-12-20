@@ -1171,6 +1171,8 @@ public final class BridgeServer {
                 r.put("flintNodeAddr", s.flintNodeAddr == null ? "" : s.flintNodeAddr);
                 r.put("flintNodePort", s.flintNodePort);
                 r.put("flintNodeToken", s.flintNodeToken == null ? "" : s.flintNodeToken);
+                r.put("bgEnabled", s.bgEnabled);
+                r.put("bgOpacity", s.bgOpacity);
                 sendJson(ex, 200, r);
                 return;
             }
@@ -1207,6 +1209,12 @@ public final class BridgeServer {
             }
             if (req.has("flintNodeToken") && !req.get("flintNodeToken").isJsonNull()) {
                 s.flintNodeToken = req.get("flintNodeToken").getAsString().trim();
+            }
+            if (req.has("bgEnabled") && !req.get("bgEnabled").isJsonNull()) {
+                s.bgEnabled = req.get("bgEnabled").getAsBoolean();
+            }
+            if (req.has("bgOpacity") && !req.get("bgOpacity").isJsonNull()) {
+                s.bgOpacity = Math.max(0, Math.min(100, req.get("bgOpacity").getAsInt()));
             }
             s.save();
             sendJson(ex, 200, Map.of("ok", true));

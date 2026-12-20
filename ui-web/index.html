@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="bg-layer" id="bg-layer"><img src="background.png" alt="" draggable="false"></div>
 <div class="app">
   <header class="topbar">
     <div class="brand" id="brand">
@@ -246,6 +247,19 @@
             <label class="check"><input type="checkbox" id="st-tuna"> 下载 Java 时优先使用清华镜像（推荐）</label>
             <label class="check"><input type="checkbox" id="st-reduce"> 减少动效（关闭过渡和滑入动画）</label>
             <label class="check"><input type="checkbox" id="st-confirm"> 退出时如果有服务器在运行，先询问我</label>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">外观</div>
+          <div class="check-list">
+            <label class="check"><input type="checkbox" id="st-bg"> 显示背景图（Flint 立绘）</label>
+          </div>
+          <div class="form-grid" style="margin-top:8px">
+            <label>背景透明度</label>
+            <div class="inline">
+              <input class="range" id="st-bg-opacity" type="range" min="0" max="100" step="1" value="28">
+              <span class="range-val" id="st-bg-opacity-val">28%</span>
+            </div>
           </div>
         </div>
         <div class="card">
