@@ -76,11 +76,13 @@ function tcpAlive(timeout = 200) {
   });
 }
 
+let bridgeExited = false;
+
 async function waitBridgeTcp(ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await tcpAlive(150)) return true;
-    if (bridgeError) return false;
+    if (bridgeError || bridgeExited) return false;
     await wait(25);
   }
   return false;
@@ -102,8 +104,9 @@ function javaMajorOf(javaw) {
   }
 }
 
-// 桥接服务自身需要 Java 17+；即使机器上装了 Java 8，也不能拿它来跑桥接
-function findJavaw() {
+// 桥接服务自身需要 Java 17+；即使机器上装了 Java 8，也不能拿它来跑桥接。
+// 返回所有可用候选（按主版本从高到低），并剔除 lib/modules 缺失的残缺 JDK（防止被清理软件删坏后桥接起不来）。
+function findJavawCandidates() {
   const cands = [];
   const managed = path.join(process.env.APPDATA || '', 'Flint', 'java');
   try {
@@ -127,36 +130,54 @@ function findJavaw() {
       for (const d of fs.readdirSync(base)) cands.push(path.join(base, d, 'bin', 'javaw.exe'));
     } catch (e) { /* ignore */ }
   }
-  let best = '', bestMajor = -1;
+  const valid = [];
+  const seen = new Set();
   for (const c of cands) {
     try {
       if (!c || !fs.existsSync(c)) continue;
+      const key = c.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const home = path.resolve(path.dirname(c), '..');
+      const modulesFile = path.join(home, 'lib', 'modules');
+      if (!fs.existsSync(modulesFile)) continue;
       const m = javaMajorOf(c);
-      if (m >= 17 && m > bestMajor) {
-        best = c;
-        bestMajor = m;
-      }
+      if (m >= 17) valid.push({ path: c, major: m });
     } catch (e) { /* ignore */ }
   }
-  return best || 'javaw';
+  valid.sort((a, b) => b.major - a.major);
+  const out = valid.map((v) => v.path);
+  return out.length ? out : ['javaw'];
 }
 
-// 尽早拉起桥接服务：Electron 初始化的同时 JVM 也在启动
-function startBridge() {
-  const javaw = findJavaw();
+function findJavaw() {
+  return findJavawCandidates()[0];
+}
+
+// 拉起桥接服务：传入具体 javaw 路径（用于多候选逐个重试）
+function startBridge(javawPath) {
+  const javaw = javawPath || findJavaw();
+  bridgeError = '';
+  bridgeExited = false;
   const args = ['-Dfile.encoding=UTF-8', '-cp', 'dist/flint.jar;dist/lib/*', 'mcs.bridge.BridgeServer', String(PORT)];
   try {
     bridge = spawn(javaw, args, { cwd: ROOT, windowsHide: true, stdio: 'ignore' });
   } catch (e) {
     bridgeError = e && e.message ? e.message : String(e);
+    bridgeExited = true;
     bridge = null;
     return;
   }
   bridge.on('error', (e) => {
     bridgeError = e && e.message ? e.message : String(e);
+    bridgeExited = true;
     bridge = null;
   });
-  bridge.on('exit', () => { bridge = null; });
+  bridge.on('exit', (code) => {
+    bridge = null;
+    bridgeExited = true;
+    if (code && code !== 0 && !bridgeError) bridgeError = 'javaw 提前退出（退出码 ' + code + '）';
+  });
 }
 
 function createWindow() {
@@ -240,8 +261,9 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  // 拿到单实例锁后立刻拉起桥接，不等 app ready
-  startBridge();
+  // 拿到单实例锁后立刻拉起第一个候选桥接，不等 app ready
+  const javawCandidates = findJavawCandidates();
+  startBridge(javawCandidates[0]);
 
   app.on('second-instance', () => {
     if (win) {
@@ -255,10 +277,23 @@ if (!gotLock) {
     logStartup('app-ready');
     // 先把窗口建出来（此时隐藏），桥接端口一就绪马上加载页面
     createWindow();
-    const ok = await waitBridgeTcp(20000);
+    // 逐个候选重试：某个 JDK 损坏/起不来时自动换下一个，最多尝试前 4 个
+    const failReasons = [];
+    let ok = await waitBridgeTcp(10000);
+    let ci = 1;
+    while (!ok && ci < javawCandidates.length && ci < 4) {
+      failReasons.push(javawCandidates[ci - 1] + '：' + (bridgeError || '端口未就绪'));
+      try { if (bridge) bridge.kill(); } catch (e) { /* ignore */ }
+      bridge = null;
+      logStartup('bridge-retry ' + javawCandidates[ci]);
+      startBridge(javawCandidates[ci]);
+      ci++;
+      ok = await waitBridgeTcp(10000);
+    }
     if (!ok) {
-      dialog.showErrorBox('Flint 弗林特', '本地服务启动失败。\n请确认已安装 Java 17 或更高版本，并检查是否被安全软件拦截。'
-        + (bridgeError ? '\n\n' + bridgeError : ''));
+      failReasons.push(javawCandidates[ci - 1] + '：' + (bridgeError || '端口未就绪'));
+      dialog.showErrorBox('Flint 弗林特', '本地服务启动失败。\n已尝试 ' + ci + ' 个 Java 运行时均未成功：\n\n'
+        + failReasons.join('\n'));
       app.exit(1);
       return;
     }
