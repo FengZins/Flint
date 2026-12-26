@@ -20,6 +20,7 @@
       <button class="nav-item" data-nav="about">关于</button>
     </nav>
     <div class="top-actions">
+      <button class="btn sm" id="btn-import-pack">导入整合包</button>
       <button class="btn primary sm" id="btn-new">＋ 新建实例</button>
       <div class="win-controls" id="win-controls">
         <button class="wc" id="wc-min" title="最小化" tabindex="-1"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1.1"/></svg></button>
@@ -51,6 +52,7 @@
             </div>
           </div>
           <div class="inst-actions">
+            <button class="btn" id="inst-open-dir">打开目录</button>
             <button class="btn primary" id="btn-start">启动</button>
           </div>
         </div>
@@ -69,6 +71,13 @@
       <section class="tab-pane active" data-pane="console">
         <div class="console-wrap">
           <div class="console" id="console"></div>
+          <div class="cmd-chips" id="cmd-chips">
+            <button class="chip" data-cmd="save-all">保存存档</button>
+            <button class="chip" data-cmd="list">在线玩家</button>
+            <button class="chip" data-cmd="whitelist on">开启白名单</button>
+            <button class="chip" data-cmd="whitelist off">关闭白名单</button>
+            <button class="chip" data-cmd="fill ">自定义指令…</button>
+          </div>
           <div class="console-input">
             <input id="cmd-input" type="text" placeholder="服务器未运行" disabled autocomplete="off" spellcheck="false">
             <button class="btn" id="cmd-send" disabled>发送</button>
@@ -112,6 +121,25 @@
             <div class="card-title">基本信息</div>
             <div class="kv" id="cfg-core">—</div>
             <div class="kv" id="cfg-dir">—</div>
+            <div class="btn-row" style="margin-top:6px">
+              <button class="btn sm" id="cfg-open-dir">打开目录</button>
+              <button class="btn sm" id="cfg-check-port">检测端口占用</button>
+              <span class="hint-line" id="cfg-port-hint"></span>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">服务端图标</div>
+            <div class="icon-row">
+              <img id="cfg-icon-preview" class="icon-preview" alt="" draggable="false">
+              <div>
+                <div class="btn-row">
+                  <button class="btn sm" id="cfg-icon-pick">选择 PNG…</button>
+                  <button class="btn sm ghost" id="cfg-icon-clear">移除图标</button>
+                </div>
+                <div class="hint-line" id="cfg-icon-hint">多人游戏列表里显示的图标，建议 64×64 PNG</div>
+              </div>
+            </div>
+            <input type="file" id="cfg-icon-file" accept="image/png" style="display:none">
           </div>
           <div class="card">
             <div class="card-title">启动设置</div>
@@ -271,6 +299,21 @@
           <div class="card-title">运行时</div>
           <div class="kv" id="settings-java">—</div>
           <div class="kv" id="settings-dir">—</div>
+          <div class="btn-row" style="margin-top:4px">
+            <button class="btn sm" id="settings-open-data">打开数据目录</button>
+          </div>
+          <div class="btn-row" id="settings-java-grab">
+            <span class="kv" style="padding:0">获取 Java 运行时：</span>
+            <button class="btn sm" data-java-grab="8">Java 8</button>
+            <button class="btn sm" data-java-grab="17">Java 17</button>
+            <button class="btn sm" data-java-grab="21">Java 21</button>
+            <button class="btn sm" data-java-grab="25">Java 25</button>
+            <button class="btn sm ghost" id="java-refresh">重新检测</button>
+          </div>
+          <div class="wiz-progress hidden" id="java-dl-progress">
+            <div class="bar"><div class="bar-fill" id="java-dl-bar"></div></div>
+          </div>
+          <div class="hint-line" id="java-dl-hint"></div>
         </div>
         <div class="btn-row">
           <button class="btn primary" id="st-save">保存设置</button>
@@ -293,7 +336,7 @@
 
         <div class="card">
           <div class="card-title">关于</div>
-          <p class="p">一个极简的 Minecraft 开服器：8 种常用服务端核心、Java 自动管理、插件与模组安装、存档备份与内网穿透。</p>
+          <p class="p">一个极简的 Minecraft 开服器：9 种常用服务端核心（含 Forge）、Java 自动管理、插件与模组安装、存档备份与内网穿透。</p>
           <p class="p muted">本软件与 Microsoft、Mojang Studios 无任何隶属关系；所有数据都保存在本机数据目录，不会上传任何服务器信息。</p>
         </div>
 
@@ -328,6 +371,35 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- ============ 导入整合包弹窗 ============ -->
+<div class="modal-mask" id="pack-mask">
+  <div class="modal pack-modal">
+    <h2>导入整合包</h2>
+    <p>支持 Modrinth（.mrpack）与 CurseForge（.zip）整合包，含 Forge、Fabric、原版。</p>
+    <div class="form-grid">
+      <label>整合包文件</label>
+      <div class="inline">
+        <input class="field" id="pk-path" type="text" placeholder="选择 .zip 或 .mrpack 文件…" spellcheck="false">
+        <button class="btn sm" id="pk-browse">浏览…</button>
+      </div>
+      <label>实例名称</label><input class="field" id="pk-name" type="text" placeholder="默认使用整合包名称">
+      <label>最大内存 (MB)</label><input class="field" id="pk-mem" type="number" min="512" step="512" value="4096">
+      <label>安装目录</label><input class="field" id="pk-dir" type="text" placeholder="默认：数据目录\servers\<名称>" spellcheck="false">
+    </div>
+    <label class="check"><input type="checkbox" id="pk-overwrite"> 目标目录已有服务端文件时允许覆盖</label>
+    <label class="check"><input type="checkbox" id="pk-eula" checked> 我已阅读并同意 Minecraft EULA</label>
+    <div class="confirm-box" id="pk-info" style="margin-top:8px">选择整合包后，这里会显示版本与加载器信息。</div>
+    <div class="wiz-progress hidden" id="pk-progress">
+      <div class="bar"><div class="bar-fill" id="pk-bar"></div></div>
+      <div class="wiz-status" id="pk-status"></div>
+    </div>
+    <div class="modal-actions" style="margin-top:14px">
+      <button class="btn" id="pk-close">关闭</button>
+      <button class="btn primary" id="pk-start">开始导入</button>
+    </div>
+  </div>
 </div>
 
 <!-- ============ 通用确认弹窗 ============ -->
@@ -378,6 +450,11 @@
           <label>JVM 参数</label><input class="field" id="wiz-jvm" type="text" placeholder="可选，如 -XX:+UseG1GC">
         </div>
         <div class="hint-line" id="wiz-step3-hint"></div>
+        <div class="btn-row" id="wiz-java-grab"></div>
+        <div class="wiz-progress hidden" id="wiz-java-progress">
+          <div class="bar"><div class="bar-fill" id="wiz-java-bar"></div></div>
+          <div class="wiz-status" id="wiz-java-status"></div>
+        </div>
       </div>
       <div class="wiz-pane" data-wpane="4">
         <div class="confirm-box" id="wiz-summary"></div>

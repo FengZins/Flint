@@ -94,9 +94,17 @@ public class ServerProcess {
         cmd.add("-Dfile.encoding=UTF-8");
         cmd.add("-Dstdout.encoding=UTF-8");
         cmd.add("-Dstderr.encoding=UTF-8");
-        cmd.add("-jar");
-        cmd.add(launchJar(dir));
-        cmd.add("nogui");
+        Path forgeArgs = CoreInstaller.forgeArgsFile(dir);
+        if (forgeArgs != null) {
+            // Forge 1.17+ 没有可执行的服务端 jar，靠 win_args.txt 里的参数文件启动
+            cmd.add("@" + forgeArgs.toAbsolutePath().normalize());
+            cmd.add("nogui");
+        } else {
+            Path forgeJar = CoreInstaller.forgeLauncherJar(dir);
+            cmd.add("-jar");
+            cmd.add(forgeJar != null ? forgeJar.getFileName().toString() : launchJar(dir));
+            cmd.add("nogui");
+        }
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(dir.toFile());
         pb.redirectErrorStream(true);

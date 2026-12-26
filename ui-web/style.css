@@ -711,3 +711,30 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
   .preview-stats { margin-bottom: 12px; }
   .page-inner { padding-top: 16px; }
 }
+
+/* ---------- 功能扩展：快捷指令 / 服务端图标 / 整合包导入弹窗 ---------- */
+.cmd-chips {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 8px 2px 0; flex: 0 0 auto;
+}
+.chip {
+  height: 26px; padding: 0 10px; border-radius: 14px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, .78); color: var(--muted);
+  font-size: 11.5px; cursor: pointer;
+  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .18s var(--ease);
+}
+.chip:hover:not(:disabled) { background: #fff; color: var(--text); border-color: #d4d4dc; transform: translateY(-1px); }
+.chip:active:not(:disabled) { transform: scale(.97); }
+.chip:disabled { opacity: .45; cursor: default; }
+.icon-row { display: flex; align-items: center; gap: 14px; }
+.icon-preview {
+  width: 56px; height: 56px; border-radius: 10px; background: var(--soft);
+  border: 1px solid var(--line); object-fit: cover; flex: 0 0 56px;
+}
+.pack-modal { width: 600px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); overflow: auto; }
+.pack-modal p { margin-bottom: 10px; }
+.pack-modal .inline { display: flex; gap: 8px; align-items: center; }
+.pack-modal .inline .field { flex: 1; min-width: 0; }
+@media (max-width: 960px) {
+  .pack-modal { width: calc(100vw - 28px); }
+}

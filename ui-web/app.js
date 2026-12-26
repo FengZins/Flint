@@ -22,7 +22,7 @@
   window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
   // 防御：移除任何非本应用注入的顶层悬浮元素（如浏览器/系统的滚动提示）
-  const OWN_IDS = new Set(['bg-layer', 'modal-mask', 'wiz-mask', 'toast']);
+  const OWN_IDS = new Set(['bg-layer', 'modal-mask', 'wiz-mask', 'pack-mask', 'toast']);
   const cleanForeign = () => {
     for (const el of Array.from(document.body.children)) {
       if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
@@ -151,7 +151,22 @@
     wizPrev: $('#wiz-prev'),
     wizCancel: $('#wiz-cancel'),
     wizNext: $('#wiz-next'),
+    wizJavaGrab: $('#wiz-java-grab'),
+    wizJavaProgress: $('#wiz-java-progress'),
+    wizJavaBar: $('#wiz-java-bar'),
+    wizJavaStatus: $('#wiz-java-status'),
   };
+
+  // 与后端 JavaFinder.pickFor 一致：优先正好等于要求的主版本，其次最接近的更高版本，最后才退回最高旧版本
+  function pickJava(list, req) {
+    let exact = null, higher = null, highest = null;
+    for (const j of (list || [])) {
+      if (j.major === req && (!exact || j.major > exact.major)) exact = j;
+      if (j.major > req && (!higher || j.major < higher.major)) higher = j;
+      if (!highest || j.major > highest.major) highest = j;
+    }
+    return exact || higher || highest;
+  }
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (m) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]
@@ -431,17 +446,42 @@
     if (/\bWARN\b/.test(t)) return 'warn';
     return 'out';
   }
+  // 控制台按帧批量追加：服务器启动时日志会瞬间涌出很多行，逐行 append + 读 scrollHeight 会强制回流造成卡顿
+  let consoleBuf = [];
+  let consoleBufId = '';
+  let consoleRaf = 0;
   function appendConsoleLine(m) {
+    if (consoleBufId !== S.currentId) {
+      consoleBuf = [];
+      consoleBufId = S.currentId;
+    }
+    consoleBuf.push(m);
+    if (consoleRaf) return;
+    consoleRaf = requestAnimationFrame(flushConsoleBuffer);
+  }
+  function flushConsoleBuffer() {
+    consoleRaf = 0;
     const el = els.consoleEl;
+    if (consoleBufId !== S.currentId || !el) {
+      consoleBuf = [];
+      return;
+    }
+    if (!consoleBuf.length) return;
     const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
     const hint = el.querySelector('.hint');
-    if (hint) el.textContent = '';
-    const div = document.createElement('div');
-    div.className = 'ln ' + lineClass(m);
-    div.textContent = m.text;
-    el.appendChild(div);
-    if (el.children.length > 3000) el.removeChild(el.firstChild);
+    if (hint) hint.remove();
+    const chunk = consoleBuf.splice(0, 800);
+    const frag = document.createDocumentFragment();
+    for (const m of chunk) {
+      const div = document.createElement('div');
+      div.className = 'ln ' + lineClass(m);
+      div.textContent = m.text;
+      frag.appendChild(div);
+    }
+    el.appendChild(frag);
+    while (el.children.length > 3000) el.removeChild(el.firstChild);
     if (stick) el.scrollTop = el.scrollHeight;
+    if (consoleBuf.length) consoleRaf = requestAnimationFrame(flushConsoleBuffer);
   }
 
   function renderInstance() {
@@ -475,13 +515,31 @@
     else if (it.state !== 'STOPPING') stopInstance(it.id);
   });
 
-  els.cmdInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCommand(); });
+  // 命令历史（↑ ↓ 翻找）
+  const cmdHistory = [];
+  let cmdHistIdx = -1;
+  els.cmdInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { sendCommand(); return; }
+    if (e.key === 'ArrowUp' && cmdHistory.length) {
+      e.preventDefault();
+      cmdHistIdx = cmdHistIdx < 0 ? cmdHistory.length - 1 : Math.max(0, cmdHistIdx - 1);
+      els.cmdInput.value = cmdHistory[cmdHistIdx];
+    } else if (e.key === 'ArrowDown' && cmdHistIdx >= 0) {
+      e.preventDefault();
+      cmdHistIdx++;
+      if (cmdHistIdx >= cmdHistory.length) { cmdHistIdx = -1; els.cmdInput.value = ''; }
+      else els.cmdInput.value = cmdHistory[cmdHistIdx];
+    }
+  });
   els.cmdSend.addEventListener('click', sendCommand);
   async function sendCommand() {
     const it = instById(S.currentId);
     const cmd = els.cmdInput.value.trim();
     if (!it || !cmd) return;
     els.cmdInput.value = '';
+    cmdHistIdx = -1;
+    if (cmdHistory[cmdHistory.length - 1] !== cmd) cmdHistory.push(cmd);
+    if (cmdHistory.length > 100) cmdHistory.shift();
     try {
       const r = await api('/api/command', { id: it.id, cmd });
       if (!r.ok) toast('指令未发送：服务器未运行');
@@ -1033,6 +1091,140 @@
     }
   });
 
+  /* ================= Java 下载（设置页 + 向导） ================= */
+  const JD = { busy: false, feature: 0, status: '', done: 0, total: -1, error: '' };
+
+  async function downloadJava(feature) {
+    if (JD.busy) return;
+    JD.busy = true;
+    JD.feature = feature;
+    JD.status = '正在获取 Java ' + feature + ' 下载地址…';
+    JD.done = 0;
+    JD.total = -1;
+    JD.error = '';
+    renderJavaGrab();
+    paintJavaProgress();
+    try {
+      const r = await api('/api/java/download', { feature });
+      if (!r.ok) throw new Error(r.error || '下载失败');
+      JD.busy = false;
+      JD.error = '';
+      JD.status = 'Java ' + feature + ' 已就绪';
+      await refreshState();
+      if (els.wizMask.classList.contains('show') && W.step === 3) fillWizJava(r.path || '');
+      toast('Java ' + feature + ' 安装完成');
+    } catch (e) {
+      JD.busy = false;
+      JD.status = '';
+      JD.error = e.message || String(e);
+    }
+    renderJavaGrab();
+    paintJavaProgress();
+  }
+
+  function applyJavaEvent(m) {
+    if (m.phase === 'start') {
+      JD.busy = true;
+      JD.feature = m.feature;
+      JD.status = m.status || ('正在下载 Java ' + m.feature + '…');
+      JD.done = 0;
+      JD.total = -1;
+      JD.error = '';
+    } else if (m.phase === 'progress') {
+      if (m.status) JD.status = m.status;
+      JD.done = Number(m.done) || 0;
+      JD.total = Number(m.total);
+    } else if (m.phase === 'done') {
+      JD.busy = false;
+      JD.error = '';
+      JD.status = m.status || ('Java ' + m.feature + ' 已就绪');
+      refreshState().catch(() => {});
+    } else if (m.phase === 'error') {
+      JD.busy = false;
+      JD.status = '';
+      JD.error = m.error || m.status || '下载失败';
+    }
+    renderJavaGrab();
+    paintJavaProgress();
+  }
+
+  function renderJavaGrab() {
+    if (!els.wizJavaGrab) return;
+    const req = reqJava(W.version);
+    const picked = pickJava(S.javaList, req);
+    const usable = !!(picked && picked.major >= req);
+    let html = '';
+    if (!usable) {
+      html = `<span class="hint-line err" style="padding:0">缺少 Java ${req}，可直接下载：</span>`
+        + `<button class="btn sm primary" data-java-grab="${req}" ${JD.busy ? 'disabled' : ''}>下载 Java ${req}（约 100–200 MB）</button>`;
+    } else if (JD.busy && JD.feature) {
+      html = `<span class="hint-line" style="padding:0">正在下载 Java ${JD.feature}…</span>`;
+    }
+    els.wizJavaGrab.innerHTML = html;
+  }
+
+  function paintJavaProgress() {
+    const shown = JD.busy || !!JD.status || !!JD.error;
+    const pct = JD.total > 0 ? Math.min(100, Math.floor(JD.done * 100 / JD.total)) : -1;
+    // 设置页
+    const wrap = $('#java-dl-progress');
+    const bar = $('#java-dl-bar');
+    const hint = $('#java-dl-hint');
+    if (wrap && bar && hint) {
+      wrap.classList.toggle('hidden', !shown);
+      bar.classList.toggle('indet', JD.busy && pct < 0);
+      bar.style.width = pct >= 0 ? pct + '%' : '';
+      if (JD.error) {
+        hint.textContent = '下载失败：' + JD.error;
+        hint.className = 'hint-line err';
+      } else {
+        hint.textContent = JD.status ? (JD.status + (pct >= 0 ? '  ' + pct + '%' : '')) : '';
+        hint.className = 'hint-line' + (!JD.busy && JD.status ? ' ok' : '');
+      }
+      $$('#settings-java-grab [data-java-grab]').forEach((b) => { b.disabled = JD.busy; });
+    }
+    // 向导第 3 步
+    if (els.wizJavaProgress && els.wizJavaBar && els.wizJavaStatus) {
+      els.wizJavaProgress.classList.toggle('hidden', !shown);
+      els.wizJavaBar.classList.toggle('indet', JD.busy && pct < 0);
+      els.wizJavaBar.style.width = pct >= 0 ? pct + '%' : '';
+      if (JD.error) {
+        els.wizJavaStatus.textContent = '下载失败：' + JD.error;
+        els.wizJavaStatus.className = 'wiz-status err';
+      } else {
+        els.wizJavaStatus.textContent = JD.status ? (JD.status + (pct >= 0 ? '  ' + pct + '%' : '')) : '';
+        els.wizJavaStatus.className = 'wiz-status';
+      }
+    }
+  }
+
+  $('#settings-java-grab').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-java-grab]');
+    if (!b || b.disabled) return;
+    downloadJava(parseInt(b.dataset.javaGrab, 10));
+  });
+  els.wizJavaGrab.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-java-grab]');
+    if (!b || b.disabled) return;
+    downloadJava(parseInt(b.dataset.javaGrab, 10));
+  });
+  $('#java-refresh').addEventListener('click', async () => {
+    const hint = $('#java-dl-hint');
+    try {
+      const r = await api('/api/java/refresh', {});
+      if (!r.ok) throw new Error(r.error || '检测失败');
+      S.javas = r.javas || [];
+      S.javaList = r.javaList || [];
+      renderPages();
+      renderJavaGrab();
+      hint.textContent = '已重新检测 Java';
+      hint.className = 'hint-line ok';
+    } catch (e) {
+      hint.textContent = '重新检测失败：' + e.message;
+      hint.className = 'hint-line err';
+    }
+  });
+
   /* ================= 关于 / 页面渲染 / 赞助 ================= */
   const sponsorState = { loaded: false, list: [], data: null };
 
@@ -1200,6 +1392,8 @@
     W.core = b.dataset.core;
     renderWizCores();
     updateWizard();
+    // 切换核心后必须重新拉对应核心的版本列表（之前沿用了上一个核心的列表，选 Forge 会显示成 Fabric 的版本）
+    loadWizVersions();
   });
 
   function safeDirName(name) {
@@ -1267,7 +1461,7 @@
     updateWizard();
   });
 
-  function fillWizJava() {
+  function fillWizJava(preferPath) {
     const req = reqJava(W.version);
     const sel = els.wizJava;
     const core = coreInfo(W.core);
@@ -1275,24 +1469,25 @@
     els.wizJavaBanner.textContent = '根据你的选择，推荐 Java ' + req + ' 及以上（' + core.label + ' ' + (W.version || '') + '）。';
     sel.innerHTML = S.javaList.map((j) =>
       `<option value="${esc(j.path)}">${esc(j.label)}（Java ${j.major}）</option>`).join('');
+    const hint = els.wizStep3Hint;
     if (!S.javaList.length) {
       sel.innerHTML = '<option value="">未检测到 Java</option>';
+      hint.textContent = `本机还没有可用的 Java ${req}，点击下面的按钮直接下载。`;
+      hint.className = 'hint-line err';
     } else {
-      let best = null;
-      for (const j of S.javaList) {
-        if (j.major >= req && (!best || j.major < best.major)) best = j;
-      }
-      const pick = best || S.javaList[0];
-      sel.value = pick.path;
-      const hint = els.wizStep3Hint;
-      if (best) {
-        hint.textContent = `已按推荐自动选择 Java ${best.major}，后续可随时在「配置」里更改。`;
+      const pick = pickJava(S.javaList, req);
+      const chosen = (preferPath && S.javaList.find((j) => j.path === preferPath)) || pick || S.javaList[0];
+      sel.value = chosen ? chosen.path : '';
+      if (pick && pick.major >= req) {
+        hint.textContent = `已自动选择 Java ${chosen.major}` + (preferPath ? '（刚下载的运行时）' : '') + '，后续可随时在「配置」里更改。';
         hint.className = 'hint-line';
       } else {
-        hint.textContent = `注意：${W.version} 需要 Java ${req}+，当前检测到的 Java 都偏低，可能无法启动。`;
+        hint.textContent = `本机缺少合适的 Java：${W.version} 需要 Java ${req}+，当前检测到的版本偏低，可能无法启动。`;
         hint.className = 'hint-line err';
       }
     }
+    renderJavaGrab();
+    paintJavaProgress();
   }
 
   let lastWizStep = 1;
@@ -1488,6 +1683,7 @@
         refreshState().catch(() => {});
       } else if (m.type === 'install') {
         applyInstallEvent(m);
+        applyPackInstall(m);
         if (m.phase === 'done' && !W.installing) {
           refreshState().catch(() => {});
         }
@@ -1506,6 +1702,12 @@
           log.textContent += m.text + '\n';
           log.scrollTop = log.scrollHeight;
         }
+      } else if (m.type === 'java') {
+        applyJavaEvent(m);
+      } else if (m.type === 'notice') {
+        if (m.text) toast(m.text);
+      } else if (m.type === 'backup') {
+        if (S.view === 'instance' && S.currentId === m.id && S.tab === 'backups') loadBackups();
       }
     };
   }
@@ -1526,6 +1728,222 @@
     $('#wc-min').addEventListener('click', () => window.flint.win.min());
     $('#wc-max').addEventListener('click', () => window.flint.win.toggleMax());
     $('#wc-close').addEventListener('click', () => window.flint.win.close());
+  }
+
+  /* ================= 扩展功能：目录 / 端口 / 图标 / 快捷指令 / 整合包 ================= */
+  $('#cmd-chips').addEventListener('click', async (e) => {
+    const b = e.target.closest('.chip');
+    if (!b || !S.currentId) return;
+    const it = instById(S.currentId);
+    const cmd = b.dataset.cmd || '';
+    if (cmd.endsWith(' ')) { els.cmdInput.value = cmd; els.cmdInput.focus(); return; }
+    if (!it || it.state !== 'RUNNING') { toast('服务器未运行，指令不会生效'); return; }
+    els.cmdInput.value = cmd;
+    sendCommand();
+  });
+
+  async function openDirApi(body) {
+    try {
+      const r = await api('/api/open', body);
+      if (!r.ok) toast(r.error || '无法打开目录');
+    } catch (e) { toast('打开目录失败：' + e.message); }
+  }
+  $('#inst-open-dir').addEventListener('click', () => { if (S.currentId) openDirApi({ kind: 'instance', id: S.currentId }); });
+  $('#cfg-open-dir').addEventListener('click', () => { if (S.currentId) openDirApi({ kind: 'instance', id: S.currentId }); });
+  $('#settings-open-data').addEventListener('click', () => openDirApi({ kind: 'data' }));
+
+  $('#cfg-check-port').addEventListener('click', async () => {
+    const hint = $('#cfg-port-hint');
+    if (!S.currentId) return;
+    hint.textContent = '检测中…';
+    try {
+      const pr = await api('/api/props?id=' + encodeURIComponent(S.currentId));
+      let port = 25565;
+      if (pr && pr.entries) {
+        for (const kv of pr.entries) { if (kv[0] === 'server-port') port = parseInt(kv[1], 10) || 25565; }
+      }
+      const r = await api('/api/port/check', { port });
+      if (!r.ok) { hint.textContent = r.error || '检测失败'; return; }
+      if (r.free) { hint.textContent = `端口 ${port} 空闲，可以使用`; return; }
+      if (!r.suggest) { hint.textContent = `端口 ${port} 已被占用，请手动更换`; return; }
+      hint.textContent = `端口 ${port} 已被占用`;
+      confirmBox({
+        title: '端口已被占用',
+        text: `端口 ${port} 当前被其他程序占用。\n检测到 ${r.suggest} 空闲，是否把 server-port 改为 ${r.suggest}？（重启服务器后生效）`,
+        okText: `改用 ${r.suggest}`,
+        cancelText: '不改',
+        onOk: async () => {
+          try {
+            const sr = await api('/api/props', { id: S.currentId, entries: [['server-port', String(r.suggest)]] });
+            if (sr.ok) { toast(`端口已改为 ${r.suggest}，重启服务器生效`); $('#cfg-props-reload').click(); }
+            else toast(sr.error || '写入失败');
+          } catch (err) { toast('写入失败：' + err.message); }
+        },
+      });
+    } catch (e) { hint.textContent = '检测失败：' + e.message; }
+  });
+
+  // 服务端图标
+  function loadIconPreview() {
+    const img = $('#cfg-icon-preview');
+    if (!S.currentId) { img.style.opacity = '.3'; return; }
+    img.style.opacity = '1';
+    img.onerror = () => { img.style.opacity = '.3'; };
+    img.src = '/api/icon?id=' + encodeURIComponent(S.currentId) + '&t=' + Date.now();
+  }
+  $('#cfg-icon-pick').addEventListener('click', () => $('#cfg-icon-file').click());
+  $('#cfg-icon-file').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f || !S.currentId) return;
+    if (f.size > 4 * 1024 * 1024) { toast('图片请小于 4 MB'); return; }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const r = await api('/api/icon', { id: S.currentId, dataBase64: String(reader.result || '') });
+        if (!r.ok) { toast(r.error || '图标保存失败'); return; }
+        loadIconPreview();
+        toast('服务端图标已保存，重启服务器后生效');
+      } catch (err) { toast('图标保存失败：' + err.message); }
+    };
+    reader.readAsDataURL(f);
+  });
+  $('#cfg-icon-clear').addEventListener('click', async () => {
+    if (!S.currentId) return;
+    try {
+      const r = await api('/api/icon', { id: S.currentId, dataBase64: '' });
+      if (r.ok) { loadIconPreview(); toast('已移除服务端图标'); } else toast(r.error || '移除失败');
+    } catch (err) { toast('移除失败：' + err.message); }
+  });
+  $('#inst-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab');
+    if (b && b.dataset.tab === 'config') setTimeout(loadIconPreview, 80);
+  });
+
+  // 整合包导入
+  const PK = { active: false, checkedPath: '', info: null };
+  function closePackModal() { $('#pack-mask').classList.remove('show'); }
+  function openPackModal() {
+    $('#pk-mem').value = (S.settings && S.settings.defaultMaxMemMb) || 4096;
+    $('#pk-progress').classList.add('hidden');
+    $('#pk-bar').style.width = '0%';
+    $('#pk-start').disabled = PK.active;
+    $('#pack-mask').classList.add('show');
+    if (!PK.info) $('#pk-info').textContent = '选择整合包后，这里会显示版本与加载器信息。';
+    else renderPkInfo(PK.info);
+  }
+  function renderPkInfo(info) {
+    const loaderName = info.loader === 'forge' ? 'Forge' : info.loader === 'fabric' ? 'Fabric' : '原版';
+    const javaTxt = info.hasJava ? `本机已有所需 Java（需 Java ${info.reqJava}+）` : `本机缺少 Java ${info.reqJava}+，建议先到「设置」下载对应 Java`;
+    $('#pk-info').innerHTML = `<div class="kv"><b>${esc(info.name)}</b></div>` +
+      `<div class="kv">Minecraft ${esc(info.mcVersion)} · ${esc(loaderName)} ${esc(info.loaderVersion || '')} · ${info.fileCount} 个文件</div>` +
+      `<div class="kv" style="color:${info.hasJava ? 'var(--muted)' : 'var(--amber)'}">${esc(javaTxt)}</div>`;
+  }
+  async function inspectPack() {
+    const p = $('#pk-path').value.trim();
+    if (!p || PK.checkedPath === p) return;
+    PK.checkedPath = p;
+    $('#pk-info').textContent = '正在读取整合包信息…';
+    try {
+      const r = await api('/api/modpack/inspect', { path: p });
+      if (!r.ok) { $('#pk-info').textContent = r.error || '无法读取整合包'; PK.info = null; return; }
+      PK.info = r;
+      renderPkInfo(r);
+      if (!$('#pk-name').value.trim()) $('#pk-name').value = r.name || '';
+      const nm = ($('#pk-name').value || 'server').replace(/[\\/:*?"<>|]/g, '_');
+      if (S.dataDir) $('#pk-dir').value = S.dataDir + '\\servers\\' + nm;
+    } catch (e) { $('#pk-info').textContent = '读取失败：' + e.message; }
+  }
+  $('#btn-import-pack').addEventListener('click', openPackModal);
+  $('#pk-close').addEventListener('click', closePackModal);
+  $('#pk-path').addEventListener('change', inspectPack);
+  $('#pk-path').addEventListener('blur', inspectPack);
+  $('#pk-name').addEventListener('change', () => {
+    const nm = ($('#pk-name').value || 'server').replace(/[\\/:*?"<>|]/g, '_');
+    if (S.dataDir) $('#pk-dir').value = S.dataDir + '\\servers\\' + nm;
+  });
+  $('#pk-browse').addEventListener('click', async () => {
+    if (window.flint && typeof window.flint.pickPack === 'function') {
+      const p = await window.flint.pickPack();
+      if (p) { $('#pk-path').value = p; PK.checkedPath = ''; inspectPack(); }
+    } else {
+      $('#pk-path').focus();
+      toast('请直接输入整合包文件路径');
+    }
+  });
+  $('#pk-start').addEventListener('click', async () => {
+    const p = $('#pk-path').value.trim();
+    if (!p) { toast('请先选择整合包文件'); return; }
+    if (!$('#pk-eula').checked) { toast('请先同意 Minecraft EULA'); return; }
+    $('#pk-start').disabled = true;
+    $('#pk-progress').classList.remove('hidden');
+    $('#pk-bar').className = 'bar-fill indet';
+    $('#pk-bar').style.width = '35%';
+    $('#pk-status').className = 'wiz-status';
+    $('#pk-status').textContent = '正在提交导入任务…';
+    try {
+      const r = await api('/api/modpack/import', {
+        path: p,
+        name: $('#pk-name').value.trim(),
+        dir: $('#pk-dir').value.trim(),
+        memMb: parseInt($('#pk-mem').value, 10) || 4096,
+        overwrite: $('#pk-overwrite').checked,
+      });
+      if (!r.ok) {
+        PK.active = false;
+        $('#pk-start').disabled = false;
+        $('#pk-status').className = 'wiz-status err';
+        $('#pk-status').textContent = r.error || '导入失败';
+        return;
+      }
+      PK.active = true;
+      $('#pk-status').textContent = '正在导入整合包…';
+    } catch (e) {
+      PK.active = false;
+      $('#pk-start').disabled = false;
+      $('#pk-status').className = 'wiz-status err';
+      $('#pk-status').textContent = '导入失败：' + e.message;
+    }
+  });
+  function applyPackInstall(m) {
+    if (!PK.active) return;
+    if (m.phase === 'start') {
+      $('#pk-progress').classList.remove('hidden');
+      $('#pk-bar').classList.add('indet');
+      $('#pk-status').textContent = m.status || '准备中…';
+    } else if (m.phase === 'progress') {
+      $('#pk-progress').classList.remove('hidden');
+      const total = Number(m.total || -1);
+      if (total > 0) {
+        const pct = Math.min(100, Math.floor(Number(m.done || 0) * 100 / total));
+        $('#pk-bar').classList.remove('indet');
+        $('#pk-bar').style.width = pct + '%';
+        $('#pk-status').textContent = (m.status || '正在下载…') + '  ' + pct + '%';
+      } else {
+        $('#pk-bar').classList.add('indet');
+        $('#pk-status').textContent = m.status || '正在导入…';
+      }
+      $('#pk-status').className = 'wiz-status';
+    } else if (m.phase === 'done') {
+      PK.active = false;
+      $('#pk-bar').classList.remove('indet');
+      $('#pk-bar').style.width = '100%';
+      $('#pk-status').className = 'wiz-status ok';
+      $('#pk-status').textContent = '导入完成';
+      $('#pk-start').disabled = false;
+      refreshState().then(() => {
+        setTimeout(() => {
+          closePackModal();
+          if (m.id) openInstance(m.id);
+        }, 500);
+      });
+    } else if (m.phase === 'error') {
+      PK.active = false;
+      $('#pk-start').disabled = false;
+      $('#pk-bar').classList.remove('indet');
+      $('#pk-status').className = 'wiz-status err';
+      $('#pk-status').textContent = '导入失败：' + (m.error || m.status || '未知错误');
+    }
   }
 
   /* ================= 启动 ================= */

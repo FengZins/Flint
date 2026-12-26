@@ -42,6 +42,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.time.LocalDateTime;
 
 /**
  * Flint 的本地 HTTP 桥接服务：复用 mcs.core 的核心能力（实例、进程、日志、下载、备份、穿透……），
@@ -56,6 +57,13 @@ public final class BridgeServer {
     private static final List<HttpExchange> SSE_CLIENTS = new CopyOnWriteArrayList<>();
     private static volatile List<JavaInfo> javas;
     private static volatile boolean installing;
+    private static final Object JAVA_LOCK = new Object();
+    private static volatile boolean javaDownloading;
+    private static final Map<String, Long> LAST_BACKUP_AT = new ConcurrentHashMap<>();
+    private static final Map<String, String> LAST_DAILY_DATE = new ConcurrentHashMap<>();
+    private static final Map<String, long[]> RESTART_WINDOW = new ConcurrentHashMap<>();
+    private static final Map<String, Boolean> PENDING_RESTART = new ConcurrentHashMap<>();
+    private static final Map<String, Long> MANUAL_STOP_AT = new ConcurrentHashMap<>();
 
     private BridgeServer() {
     }
@@ -88,11 +96,47 @@ public final class BridgeServer {
         server.createContext("/api/frp/start", BridgeServer::handleFrpStart);
         server.createContext("/api/frp/stop", BridgeServer::handleFrpStop);
         server.createContext("/api/settings", BridgeServer::handleSettings);
+        server.createContext("/api/java/download", BridgeServer::handleJavaDownload);
+        server.createContext("/api/java/refresh", BridgeServer::handleJavaRefresh);
+        server.createContext("/api/modpack/inspect", BridgeServer::handleModpackInspect);
+        server.createContext("/api/modpack/import", BridgeServer::handleModpackImport);
+        server.createContext("/api/open", BridgeServer::handleOpen);
+        server.createContext("/api/icon", BridgeServer::handleIcon);
+        server.createContext("/api/port/check", BridgeServer::handlePortCheck);
         server.createContext("/api/shutdown", BridgeServer::handleShutdown);
         server.createContext("/", BridgeServer::handleStatic);
         server.setExecutor(Executors.newCachedThreadPool());
         server.start();
+        // 后台预热 Java 检测：HTTP 端口已经可以接受连接，页面第一次拉 /api/state 时不用再等
+        Thread warm = new Thread(() -> {
+            try {
+                javas();
+            } catch (Throwable ignored) {
+            }
+        }, "flint-java-warm");
+        warm.setDaemon(true);
+        warm.start();
+        startScheduler();
         System.out.println("FLINT_WEB_READY http://127.0.0.1:" + port + "/");
+    }
+
+    private static Map<String, Object> javaListJson() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<String> jl = new ArrayList<>();
+        List<Map<String, Object>> javaArr = new ArrayList<>();
+        for (JavaInfo j : javas()) {
+            jl.add(j.label());
+            Map<String, Object> jm = new LinkedHashMap<>();
+            jm.put("path", j.path().toString());
+            jm.put("label", j.label());
+            jm.put("major", j.major());
+            jm.put("version", j.version());
+            jm.put("vendor", j.vendor() == null ? "" : j.vendor());
+            javaArr.add(jm);
+        }
+        out.put("javas", jl);
+        out.put("javaList", javaArr);
+        return out;
     }
 
     // ---------- 基础 API ----------
@@ -105,19 +149,7 @@ public final class BridgeServer {
             out.put("github", App.GITHUB_URL);
             out.put("afdian", App.AFDIAN_URL);
             out.put("dataDir", App.dataDir().toString());
-            List<String> jl = new ArrayList<>();
-            List<Map<String, Object>> javaArr = new ArrayList<>();
-            for (JavaInfo j : javas()) {
-                jl.add(j.label());
-                Map<String, Object> jm = new LinkedHashMap<>();
-                jm.put("path", j.path().toString());
-                jm.put("label", j.label());
-                jm.put("major", j.major());
-                jm.put("version", j.version());
-                javaArr.add(jm);
-            }
-            out.put("javas", jl);
-            out.put("javaList", javaArr);
+            out.putAll(javaListJson());
 
             List<Map<String, Object>> arr = new ArrayList<>();
             for (Instance it : App.store().all()) {
@@ -197,14 +229,14 @@ public final class BridgeServer {
                 return;
             }
             Path dir = Paths.get(inst.dir);
-            if (!Files.isRegularFile(dir.resolve("server.jar")) && !Files.isRegularFile(dir.resolve("fabric-server-launch.jar"))) {
-                sendJson(ex, 200, Map.of("ok", false, "error", "找不到 server.jar，请确认实例目录完整"));
+            if (!isStartable(dir)) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "找不到服务端核心文件（server.jar / fabric-server-launch.jar / Forge 启动文件），请确认实例目录完整"));
                 return;
             }
             int reqJava = JavaReq.required(inst.mcVersion);
             JavaInfo java = resolveJava(inst);
             if (java == null) {
-                sendJson(ex, 200, Map.of("ok", false, "error", "未检测到可用的 Java（需要 Java " + reqJava + " 或更高）"));
+                sendJson(ex, 200, Map.of("ok", false, "error", "未检测到可用的 Java（需要 Java " + reqJava + " 或更高），请先到设置页下载 Java"));
                 return;
             }
             boolean needJava = java.major() < reqJava;
@@ -250,6 +282,7 @@ public final class BridgeServer {
             String id = req.has("id") ? req.get("id").getAsString() : "";
             ServerProcess p = SESSIONS.get(id);
             if (p != null && p.isActive()) {
+                MANUAL_STOP_AT.put(id, System.currentTimeMillis());
                 p.stop();
             }
             sendJson(ex, 200, Map.of("ok", true));
@@ -334,7 +367,11 @@ public final class BridgeServer {
     private static void handleVersions(HttpExchange ex) throws IOException {
         try {
             String core = queryParam(ex, "core");
-            CoreType type = CoreType.parse(core == null ? "VANILLA" : core);
+            CoreType type = CoreType.fromName(core == null ? "VANILLA" : core);
+            if (type == null) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "未知的核心类型：" + core));
+                return;
+            }
             List<String> versions = CoreInstaller.fetchVersions(type);
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("ok", true);
@@ -881,6 +918,8 @@ public final class BridgeServer {
         switch (core) {
             case FABRIC:
                 return "fabric";
+            case FORGE:
+                return "forge";
             case FOLIA:
                 return "folia";
             case SPIGOT:
@@ -1225,6 +1264,227 @@ public final class BridgeServer {
 
     // ---------- 退出 ----------
 
+    // ---------- 整合包导入 / 目录 / 图标 / 端口 ----------
+
+    private static void handleModpackInspect(HttpExchange ex) throws IOException {
+        try {
+            JsonObject req = body(ex);
+            String p = str(req, "path").trim();
+            if (p.isEmpty()) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "请填写整合包文件路径（.zip / .mrpack）"));
+                return;
+            }
+            Path pack = Paths.get(p).toAbsolutePath().normalize();
+            if (!Files.isRegularFile(pack)) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "找不到文件：" + p));
+                return;
+            }
+            mcs.core.ModpackInstaller.PackInfo info = mcs.core.ModpackInstaller.read(pack);
+            int reqJava = JavaReq.required(info.mcVersion());
+            boolean hasJava = false;
+            for (JavaInfo j : javas()) {
+                if (j.major() >= reqJava) { hasJava = true; break; }
+            }
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("ok", true);
+            r.put("name", info.name());
+            r.put("mcVersion", info.mcVersion());
+            r.put("loader", info.loader());
+            r.put("loaderVersion", info.loaderVersion() == null ? "" : info.loaderVersion());
+            r.put("fileCount", info.files().size());
+            r.put("reqJava", reqJava);
+            r.put("hasJava", hasJava);
+            sendJson(ex, 200, r);
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", false, "error", friendly(e)));
+        }
+    }
+
+    private static void handleModpackImport(HttpExchange ex) throws IOException {
+        try {
+            JsonObject req = body(ex);
+            String p = str(req, "path").trim();
+            String name = str(req, "name").trim();
+            String dirStr = str(req, "dir").trim();
+            int memMb = req.has("memMb") && req.get("memMb").getAsInt() > 0 ? req.get("memMb").getAsInt() : 4096;
+            boolean overwrite = req.has("overwrite") && req.get("overwrite").getAsBoolean();
+            if (p.isEmpty()) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "请选择整合包文件"));
+                return;
+            }
+            final Path pack = Paths.get(p).toAbsolutePath().normalize();
+            if (!Files.isRegularFile(pack)) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "找不到整合包文件"));
+                return;
+            }
+            mcs.core.ModpackInstaller.PackInfo info = mcs.core.ModpackInstaller.read(pack);
+            final String packName = name.isEmpty() ? info.name() : name;
+            final String dirS = dirStr.isEmpty()
+                    ? App.dataDir().resolve("servers").resolve(safeName(packName)).toString() : dirStr;
+            final Path dir = Paths.get(dirS).toAbsolutePath().normalize();
+            if (Files.isRegularFile(dir.resolve("server.jar")) && !overwrite) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "目标目录已有服务端文件，请勾选「覆盖」或更换目录"));
+                return;
+            }
+            if (installing) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "已有安装任务正在进行"));
+                return;
+            }
+            installing = true;
+            broadcastInstall("start", "准备导入整合包…", 0, -1, null, null);
+            Thread t = new Thread(() -> {
+                try {
+                    mcs.core.Instance inst = mcs.core.ModpackInstaller.install(pack, dir,
+                            (status, done, total) -> broadcastInstall("progress",
+                                    status == null ? "正在导入…" : status, done, total, null, null));
+                    inst.name = packName;
+                    inst.maxMemMb = Math.max(512, Math.min(65536, memMb));
+                    preseedVanillaCache(dir);
+                    Files.writeString(dir.resolve("eula.txt"), "eula=true\n", StandardCharsets.UTF_8);
+                    App.store().add(inst);
+                    App.store().save();
+                    broadcastInstall("done", "导入完成", 1, 1, inst.id, null);
+                } catch (Exception e) {
+                    String msg = friendly(e);
+                    broadcastInstall("error", msg, 0, -1, null, msg);
+                } finally {
+                    installing = false;
+                }
+            }, "flint-modpack-import");
+            t.start();
+            sendJson(ex, 200, Map.of("ok", true));
+        } catch (Exception e) {
+            installing = false;
+            sendJson(ex, 200, Map.of("ok", false, "error", friendly(e)));
+        }
+    }
+
+    private static void handleOpen(HttpExchange ex) throws IOException {
+        try {
+            JsonObject req = body(ex);
+            String kind = str(req, "kind").trim();
+            Path dir;
+            if ("data".equals(kind)) {
+                dir = App.dataDir();
+            } else {
+                Instance inst = App.store().get(str(req, "id"));
+                if (inst == null) {
+                    sendJson(ex, 200, Map.of("ok", false, "error", "实例不存在"));
+                    return;
+                }
+                dir = Paths.get(inst.dir);
+            }
+            Files.createDirectories(dir);
+            if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                java.awt.Desktop.getDesktop().open(dir.toFile());
+            } else {
+                new ProcessBuilder("explorer.exe", dir.toAbsolutePath().toString()).start();
+            }
+            sendJson(ex, 200, Map.of("ok", true));
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", false, "error", "无法打开目录：" + friendly(e)));
+        }
+    }
+
+    private static void handleIcon(HttpExchange ex) throws IOException {
+        try {
+            if ("GET".equalsIgnoreCase(ex.getRequestMethod())) {
+                Instance inst = App.store().get(queryParam(ex, "id"));
+                if (inst == null) {
+                    sendText(ex, 404, "not found");
+                    return;
+                }
+                Path icon = Paths.get(inst.dir).resolve("server-icon.png");
+                if (!Files.isRegularFile(icon)) {
+                    sendText(ex, 404, "not found");
+                    return;
+                }
+                byte[] data = Files.readAllBytes(icon);
+                ex.getResponseHeaders().set("Content-Type", "image/png");
+                ex.getResponseHeaders().set("Cache-Control", "no-store");
+                ex.sendResponseHeaders(200, data.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(data);
+                }
+                return;
+            }
+            JsonObject req = body(ex);
+            Instance inst = App.store().get(str(req, "id"));
+            if (inst == null) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "实例不存在"));
+                return;
+            }
+            Path dir = Paths.get(inst.dir);
+            String b64 = str(req, "dataBase64").trim();
+            int comma = b64.indexOf("base64,");
+            if (comma >= 0) b64 = b64.substring(comma + 7);
+            if (b64.isEmpty()) {
+                Files.deleteIfExists(dir.resolve("server-icon.png"));
+                ServerProperties.apply(dir.resolve("server.properties"), Map.of("server-icon", ""), null);
+                sendJson(ex, 200, Map.of("ok", true, "cleared", true));
+                return;
+            }
+            byte[] bytes;
+            try {
+                bytes = java.util.Base64.getDecoder().decode(b64);
+            } catch (IllegalArgumentException e) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "图片数据无效"));
+                return;
+            }
+            if (bytes.length > 4 * 1024 * 1024) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "图片请小于 4 MB"));
+                return;
+            }
+            // 只接受 PNG；JPEG 先转 PNG 也行，但服务端要求 server-icon.png 为 PNG
+            if (!(bytes.length > 8 && (bytes[0] & 0xff) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "请使用 PNG 图片（建议 64×64）"));
+                return;
+            }
+            Files.createDirectories(dir);
+            Files.write(dir.resolve("server-icon.png"), bytes);
+            ServerProperties.apply(dir.resolve("server.properties"), Map.of("server-icon", "server-icon.png"), null);
+            sendJson(ex, 200, Map.of("ok", true));
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", false, "error", friendly(e)));
+        }
+    }
+
+    private static void handlePortCheck(HttpExchange ex) throws IOException {
+        try {
+            JsonObject req = body(ex);
+            int port = req.has("port") && !req.get("port").isJsonNull() ? req.get("port").getAsInt() : 25565;
+            if (port < 1 || port > 65535) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "端口范围需为 1-65535"));
+                return;
+            }
+            boolean free = portFree(port);
+            Integer suggest = null;
+            if (!free) {
+                for (int p = port + 1; p <= Math.min(65535, port + 80); p++) {
+                    if (portFree(p)) { suggest = p; break; }
+                }
+            }
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("ok", true);
+            r.put("free", free);
+            r.put("port", port);
+            if (suggest != null) r.put("suggest", suggest);
+            sendJson(ex, 200, r);
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", false, "error", friendly(e)));
+        }
+    }
+
+    private static boolean portFree(int port) {
+        try (java.net.ServerSocket ss = new java.net.ServerSocket()) {
+            ss.setReuseAddress(false);
+            ss.bind(new InetSocketAddress("0.0.0.0", port));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static void handleShutdown(HttpExchange ex) throws IOException {
         try {
             sendJson(ex, 200, Map.of("ok", true));
@@ -1285,6 +1545,9 @@ public final class BridgeServer {
                     m.put("state", state.name());
                     m.put("exitCode", exitCode);
                     broadcast(m);
+                    if (state == ServerProcess.State.STOPPED) {
+                        handleStopped(id, exitCode);
+                    }
                 }
             });
             return p;
@@ -1306,6 +1569,146 @@ public final class BridgeServer {
         }
     }
 
+    // ---------- 定时任务：每日重启 / 自动重启 / 定时备份 ----------
+
+    private static void handleStopped(String id, int exitCode) {
+        Instance inst = App.store().get(id);
+        if (inst == null) {
+            return;
+        }
+        if (PENDING_RESTART.remove(id) != null) {
+            // 每日定时重启：停完后马上拉起来
+            scheduleRestart(id, 800);
+            return;
+        }
+        if (inst.autoRestart && exitCode != 0) {
+            long now = System.currentTimeMillis();
+            long[] w = RESTART_WINDOW.computeIfAbsent(id, k -> new long[]{now, 0});
+            synchronized (w) {
+                if (now - w[0] > 5 * 60_000L) {
+                    w[0] = now;
+                    w[1] = 0;
+                }
+                if (w[1] >= 3) {
+                    broadcastEvent("notice", id, "text", "5 分钟内已自动重启 3 次，不再自动重启，请检查控制台日志。");
+                    return;
+                }
+                w[1]++;
+                broadcastEvent("notice", id, "text", "服务器意外退出（退出码 " + exitCode + "），3 秒后自动重启（5 分钟内第 " + w[1] + " 次）…");
+            }
+            scheduleRestart(id, 3000);
+        }
+    }
+
+    private static void scheduleRestart(String id, long delayMs) {
+        long scheduledAt = System.currentTimeMillis();
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(delayMs);
+            } catch (InterruptedException e) {
+                return;
+            }
+            try {
+                if (MANUAL_STOP_AT.getOrDefault(id, 0L) > scheduledAt) {
+                    return;
+                }
+                Instance inst = App.store().get(id);
+                if (inst == null) {
+                    return;
+                }
+                ServerProcess proc = session(inst);
+                if (proc.state() != ServerProcess.State.STOPPED) {
+                    return;
+                }
+                Path dir = Paths.get(inst.dir);
+                JavaInfo java = resolveJava(inst);
+                if (java == null || !isStartable(dir)) {
+                    return;
+                }
+                proc.start(java.launchExe(), dir, inst.minMemMb, inst.maxMemMb, inst.jvmArgs == null ? "" : inst.jvmArgs);
+            } catch (Exception e) {
+                dlog("restart failed " + id + ": " + e.getMessage());
+            }
+        }, "flint-restart");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static String normalizeHm(String s) {
+        if (s == null) {
+            return "04:00";
+        }
+        String t = s.trim();
+        if (t.matches("\\d:\\d\\d")) {
+            t = "0" + t;
+        }
+        return t.matches("\\d\\d:\\d\\d") ? t : "04:00";
+    }
+
+    private static void startScheduler() {
+        Thread t = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(15000);
+                    tickScheduler();
+                } catch (InterruptedException e) {
+                    return;
+                } catch (Throwable ignored) {
+                }
+            }
+        }, "flint-scheduler");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void tickScheduler() {
+        long now = System.currentTimeMillis();
+        LocalDateTime ldt = LocalDateTime.now();
+        String today = ldt.toLocalDate().toString();
+        String hm = String.format("%02d:%02d", ldt.getHour(), ldt.getMinute());
+        for (Instance inst : App.store().all()) {
+            try {
+                ServerProcess p = SESSIONS.get(inst.id);
+                String state = p == null ? "STOPPED" : p.state().name();
+                if (inst.dailyRestartEnabled && "RUNNING".equals(state) && hm.equals(normalizeHm(inst.dailyRestartTime))) {
+                    if (!today.equals(LAST_DAILY_DATE.get(inst.id))) {
+                        LAST_DAILY_DATE.put(inst.id, today);
+                        PENDING_RESTART.put(inst.id, Boolean.TRUE);
+                        dlog("daily restart " + inst.id + " at " + hm);
+                        broadcastEvent("notice", inst.id, "text", "到达每日重启时间（" + hm + "），正在重启服务器…");
+                        p.stop();
+                    }
+                }
+                if (inst.backupIntervalHours > 0) {
+                    long last = LAST_BACKUP_AT.computeIfAbsent(inst.id, k -> now);
+                    if (now - last >= inst.backupIntervalHours * 3600_000L) {
+                        LAST_BACKUP_AT.put(inst.id, now);
+                        final String id = inst.id;
+                        Thread bt = new Thread(() -> {
+                            try {
+                                Path zip = BackupService.createBackup(inst);
+                                BackupService.prune(inst, inst.backupKeep);
+                                broadcastEvent("notice", id, "text", "定时备份完成：" + zip.getFileName());
+                                broadcastEvent("backup", id, "created", zip.getFileName().toString());
+                            } catch (Exception e) {
+                                broadcastEvent("notice", id, "text", "定时备份失败：" + friendly(e));
+                            }
+                        }, "flint-backup");
+                        bt.setDaemon(true);
+                        bt.start();
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static boolean isStartable(Path dir) {
+        return Files.isRegularFile(dir.resolve("server.jar"))
+                || Files.isRegularFile(dir.resolve("fabric-server-launch.jar"))
+                || CoreInstaller.hasForgeLaunch(dir);
+    }
+
     // ---------- Java 解析 ----------
 
     private static synchronized List<JavaInfo> javas() {
@@ -1313,6 +1716,10 @@ public final class BridgeServer {
             javas = JavaFinder.detect();
         }
         return javas;
+    }
+
+    private static synchronized void refreshJavas() {
+        javas = JavaFinder.detect();
     }
 
     private static JavaInfo resolveJava(Instance inst) {
@@ -1328,17 +1735,76 @@ public final class BridgeServer {
                 return probed;
             }
         }
-        int req = JavaReq.required(inst.mcVersion);
-        JavaInfo best = null;
-        for (JavaInfo j : list) {
-            if (j.major() >= req && (best == null || j.major() < best.major())) {
-                best = j;
+        return JavaFinder.pickFor(list, JavaReq.required(inst.mcVersion));
+    }
+
+    // ---------- Java 下载 ----------
+
+    private static void broadcastJava(String phase, int feature, String status, long done, long total, String error) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "java");
+        m.put("phase", phase);
+        m.put("feature", feature);
+        m.put("status", status == null ? "" : status);
+        m.put("done", done);
+        m.put("total", total);
+        if (error != null) {
+            m.put("error", error);
+        }
+        broadcast(m);
+    }
+
+    private static void handleJavaDownload(HttpExchange ex) throws IOException {
+        int feature = 0;
+        try {
+            JsonObject req = body(ex);
+            feature = req.has("feature") ? req.get("feature").getAsInt() : 0;
+        } catch (Exception ignored) {
+        }
+        if (feature < 8 || feature > 40) {
+            sendJson(ex, 200, Map.of("ok", false, "error", "不支持的 Java 版本"));
+            return;
+        }
+        synchronized (JAVA_LOCK) {
+            if (javaDownloading) {
+                sendJson(ex, 200, Map.of("ok", false, "error", "已有 Java 下载任务正在进行，请稍候"));
+                return;
+            }
+            javaDownloading = true;
+        }
+        final int f = feature;
+        try {
+            broadcastJava("start", f, "正在获取 Java " + f + " 下载地址…", 0, -1, null);
+            JavaInfo info = JavaFinder.download(f, (status, done, total) -> broadcastJava("progress", f, status, done, total, null));
+            refreshJavas();
+            broadcastJava("done", f, "Java " + f + " 已就绪", 1, 1, null);
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("ok", true);
+            r.put("path", info.path().toString());
+            r.put("label", info.label());
+            r.put("major", info.major());
+            sendJson(ex, 200, r);
+        } catch (Exception e) {
+            String msg = friendly(e);
+            broadcastJava("error", f, "下载 Java " + f + " 失败：" + msg, 0, -1, msg);
+            sendJson(ex, 200, Map.of("ok", false, "error", msg));
+        } finally {
+            synchronized (JAVA_LOCK) {
+                javaDownloading = false;
             }
         }
-        if (best != null) {
-            return best;
+    }
+
+    private static void handleJavaRefresh(HttpExchange ex) throws IOException {
+        try {
+            refreshJavas();
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("ok", true);
+            r.putAll(javaListJson());
+            sendJson(ex, 200, r);
+        } catch (Exception e) {
+            sendJson(ex, 200, Map.of("ok", false, "error", friendly(e)));
         }
-        return list.isEmpty() ? null : list.get(0);
     }
 
     // ---------- 静态文件 ----------

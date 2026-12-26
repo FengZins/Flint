@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld('flint', {
     close: () => ipcRenderer.send('win:close'),
   },
   openExternal: (url) => ipcRenderer.send('open-external', url),
+  pickPack: () => ipcRenderer.invoke('dialog:pick-pack'),
 });

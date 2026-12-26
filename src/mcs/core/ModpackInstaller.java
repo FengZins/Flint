@@ -64,8 +64,11 @@ public final class ModpackInstaller {
             if (deps.has("fabric-loader")) {
                 loader = "fabric";
                 loaderVer = deps.get("fabric-loader").getAsString();
+            } else if (deps.has("forge") && !deps.get("forge").isJsonNull() && !deps.get("forge").getAsString().isBlank()) {
+                loader = "forge";
+                loaderVer = deps.get("forge").getAsString();
             } else if (deps.has("neoforge") || deps.has("forge")) {
-                throw new IOException("暂不支持 Forge / NeoForge 整合包，目前支持 Fabric 整合包与原版整合包");
+                throw new IOException("暂不支持 NeoForge 整合包，目前支持 Forge / Fabric 整合包与原版整合包");
             } else {
                 loader = "vanilla";
             }
@@ -105,30 +108,17 @@ public final class ModpackInstaller {
         Files.createDirectories(dir);
         int req = JavaReq.required(info.mcVersion());
         List<JavaInfo> list = JavaFinder.detect();
-        JavaInfo java = null;
+        JavaInfo java = JavaFinder.pickFor(list, req);
         if ("fabric".equals(info.loader())) {
-            for (JavaInfo j : list) {
-                if (j.major() >= req && (java == null || j.major() < java.major())) {
-                    java = j;
-                }
-            }
-            if (java == null) {
-                java = list.isEmpty() ? null : list.get(0);
-            }
-            if (java == null) {
+            if (java == null || java.major() < req) {
                 throw new IOException("导入 Fabric 整合包需要本机有可用的 Java " + req + "，请先在设置里下载");
             }
             report(p, "正在安装 Fabric 服务端（" + info.mcVersion() + "）…", 0, 0);
             CoreInstaller.install(CoreType.FABRIC, info.mcVersion(), dir, java.path(), (s, d, t) -> report(p, s, d, t));
+        } else if ("forge".equals(info.loader())) {
+            report(p, "正在安装 Forge 服务端（" + info.mcVersion() + "）…", 0, 0);
+            CoreInstaller.installForge(info.mcVersion(), info.loaderVersion(), dir, java == null ? null : java.path(), (s, d, t) -> report(p, s, d, t));
         } else {
-            for (JavaInfo j : list) {
-                if (j.major() >= req && (java == null || j.major() < java.major())) {
-                    java = j;
-                }
-            }
-            if (java == null && !list.isEmpty()) {
-                java = list.get(0);
-            }
             report(p, "正在下载原版服务端（" + info.mcVersion() + "）…", 0, 0);
             CoreInstaller.install(CoreType.VANILLA, info.mcVersion(), dir, null, (s, d, t) -> report(p, s, d, t));
         }
@@ -176,7 +166,8 @@ public final class ModpackInstaller {
         inst.id = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         inst.name = info.name();
         inst.dir = dir.toAbsolutePath().toString();
-        inst.core = "fabric".equals(info.loader()) ? CoreType.FABRIC.name() : CoreType.VANILLA.name();
+        inst.core = "fabric".equals(info.loader()) ? CoreType.FABRIC.name()
+                : ("forge".equals(info.loader()) ? CoreType.FORGE.name() : CoreType.VANILLA.name());
         inst.mcVersion = info.mcVersion();
         inst.javaPath = java != null ? java.path().toString() : "";
         inst.minMemMb = 512;

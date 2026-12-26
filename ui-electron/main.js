@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, ipcMain, shell, dialog } = require('electron');
 const { spawn } = require('child_process');
 const http = require('http');
+const net = require('net');
 const path = require('path');
 const fs = require('fs');
 
@@ -8,13 +9,26 @@ const PORT = 17321;
 const BASE = 'http://127.0.0.1:' + PORT;
 const ROOT = path.resolve(__dirname, '..');
 const ICON = path.join(__dirname, 'icon.png');
+const T0 = Date.now();
 
 let win = null;
 let bridge = null;
+let bridgeError = '';
 let shutting = false;
+let pageShownLogged = false;
 
 function wait(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+// 启动耗时写入日志：%APPDATA%\Flint\startup.log
+function logStartup(stage) {
+  try {
+    const dir = path.join(process.env.APPDATA || ROOT, 'Flint');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFile(path.join(dir, 'startup.log'),
+      `[${new Date().toISOString()}] electron ${stage} +${Date.now() - T0}ms\n`, () => {});
+  } catch (e) { /* ignore */ }
 }
 
 function httpGet(url, timeout = 900) {
@@ -46,40 +60,103 @@ function httpJson(url, timeout = 1500) {
   });
 }
 
-async function waitBridge(ms) {
+function tcpAlive(timeout = 200) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: '127.0.0.1', port: PORT });
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      sock.destroy();
+      resolve(ok);
+    };
+    sock.setTimeout(timeout, () => finish(false));
+    sock.once('connect', () => finish(true));
+    sock.once('error', () => finish(false));
+  });
+}
+
+async function waitBridgeTcp(ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (await httpGet(BASE + '/api/state')) return true;
-    await wait(120);
+    if (await tcpAlive(150)) return true;
+    if (bridgeError) return false;
+    await wait(25);
   }
   return false;
 }
 
+// 读取 JDK 目录里的 release 文件判断主版本（不启动子进程）
+function javaMajorOf(javaw) {
+  try {
+    const home = path.resolve(path.dirname(javaw), '..');
+    const rel = path.join(home, 'release');
+    if (!fs.existsSync(rel)) return 0;
+    const txt = fs.readFileSync(rel, 'utf8');
+    const m = txt.match(/JAVA_VERSION="([^"]+)"/);
+    if (!m) return 0;
+    const parts = m[1].split('.');
+    return parts[0] === '1' ? parseInt(parts[1] || '0', 10) : parseInt(parts[0] || '0', 10);
+  } catch (e) {
+    return 0;
+  }
+}
+
+// 桥接服务自身需要 Java 17+；即使机器上装了 Java 8，也不能拿它来跑桥接
 function findJavaw() {
-  const candidates = [];
+  const cands = [];
+  const managed = path.join(process.env.APPDATA || '', 'Flint', 'java');
+  try {
+    for (const d of fs.readdirSync(managed)) {
+      if (/^jdk-/.test(d)) cands.push(path.join(managed, d, 'bin', 'javaw.exe'));
+    }
+  } catch (e) { /* ignore */ }
   if (process.env.JAVA_HOME) {
-    candidates.push(path.join(process.env.JAVA_HOME, 'bin', 'javaw.exe'));
+    cands.push(path.join(process.env.JAVA_HOME, 'bin', 'javaw.exe'));
   }
   const pathEnv = process.env.PATH || '';
   for (const dir of pathEnv.split(path.delimiter)) {
-    if (dir) candidates.push(path.join(dir.replace(/^"|"$/g, ''), 'javaw.exe'));
+    if (dir) cands.push(path.join(dir.replace(/^"|"$/g, ''), 'javaw.exe'));
   }
-  candidates.push(path.join(process.env.APPDATA || '', 'Flint', 'java', 'jdk-25', 'bin', 'javaw.exe'));
-  for (const c of candidates) {
+  const installRoots = [
+    'C:\\Program Files\\Eclipse Adoptium', 'C:\\Program Files\\Java',
+    'C:\\Program Files\\Microsoft', 'C:\\Program Files\\Zulu',
+  ];
+  for (const base of installRoots) {
     try {
-      if (c && fs.existsSync(c)) return c;
+      for (const d of fs.readdirSync(base)) cands.push(path.join(base, d, 'bin', 'javaw.exe'));
     } catch (e) { /* ignore */ }
   }
-  return 'javaw';
+  let best = '', bestMajor = -1;
+  for (const c of cands) {
+    try {
+      if (!c || !fs.existsSync(c)) continue;
+      const m = javaMajorOf(c);
+      if (m >= 17 && m > bestMajor) {
+        best = c;
+        bestMajor = m;
+      }
+    } catch (e) { /* ignore */ }
+  }
+  return best || 'javaw';
 }
 
-async function ensureBridge() {
-  if (await httpGet(BASE + '/api/state')) return true;
+// 尽早拉起桥接服务：Electron 初始化的同时 JVM 也在启动
+function startBridge() {
   const javaw = findJavaw();
   const args = ['-Dfile.encoding=UTF-8', '-cp', 'dist/flint.jar;dist/lib/*', 'mcs.bridge.BridgeServer', String(PORT)];
-  bridge = spawn(javaw, args, { cwd: ROOT, windowsHide: true, stdio: 'ignore' });
+  try {
+    bridge = spawn(javaw, args, { cwd: ROOT, windowsHide: true, stdio: 'ignore' });
+  } catch (e) {
+    bridgeError = e && e.message ? e.message : String(e);
+    bridge = null;
+    return;
+  }
+  bridge.on('error', (e) => {
+    bridgeError = e && e.message ? e.message : String(e);
+    bridge = null;
+  });
   bridge.on('exit', () => { bridge = null; });
-  return waitBridge(20000);
 }
 
 function createWindow() {
@@ -103,8 +180,17 @@ function createWindow() {
     },
   });
   Menu.setApplicationMenu(null);
-  win.once('ready-to-show', () => win.show());
-  win.loadURL(BASE + '/');
+  win.once('ready-to-show', () => {
+    if (!win) return;
+    win.show();
+    logStartup('ready-to-show');
+  });
+  win.webContents.once('did-finish-load', () => {
+    if (!pageShownLogged) {
+      pageShownLogged = true;
+      logStartup('page-loaded');
+    }
+  });
 
   // 屏蔽开发者工具与浏览器刷新等快捷键
   win.webContents.on('before-input-event', (e, input) => {
@@ -154,6 +240,9 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
+  // 拿到单实例锁后立刻拉起桥接，不等 app ready
+  startBridge();
+
   app.on('second-instance', () => {
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -163,13 +252,18 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
-    const ok = await ensureBridge();
+    logStartup('app-ready');
+    // 先把窗口建出来（此时隐藏），桥接端口一就绪马上加载页面
+    createWindow();
+    const ok = await waitBridgeTcp(20000);
     if (!ok) {
-      dialog.showErrorBox('Flint 弗林特', '本地服务启动失败。\n请确认已安装 Java 17 或更高版本，并检查是否被安全软件拦截。');
+      dialog.showErrorBox('Flint 弗林特', '本地服务启动失败。\n请确认已安装 Java 17 或更高版本，并检查是否被安全软件拦截。'
+        + (bridgeError ? '\n\n' + bridgeError : ''));
       app.exit(1);
       return;
     }
-    createWindow();
+    logStartup('bridge-tcp-ready');
+    if (win) win.loadURL(BASE + '/');
   });
 
   app.on('window-all-closed', () => {
@@ -189,5 +283,15 @@ if (!gotLock) {
   ipcMain.on('win:close', () => { if (win) win.close(); });
   ipcMain.on('open-external', (_e, url) => {
     if (typeof url === 'string' && /^https?:/i.test(url)) shell.openExternal(url);
+  });
+  // 选择整合包文件（供「导入整合包」使用，返回绝对路径或 null）
+  ipcMain.handle('dialog:pick-pack', async () => {
+    const opts = {
+      title: '选择整合包',
+      properties: ['openFile'],
+      filters: [{ name: 'Minecraft 整合包', extensions: ['zip', 'mrpack'] }],
+    };
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
   });
 }

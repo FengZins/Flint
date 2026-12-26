@@ -8,7 +8,8 @@ public enum CoreType {
     LEAVES("Leaves", "Paper 分支，偏向生电与性能优化"),
     SPIGOT("Spigot", "Bukkit 的高性能分支，插件生态广"),
     BUKKIT("Bukkit", "经典 Bukkit 服务端，老插件兼容好"),
-    FABRIC("Fabric", "轻量模组加载器");
+    FABRIC("Fabric", "轻量模组加载器"),
+    FORGE("Forge", "老牌模组加载器，模组生态最全");
 
     public final String label;
     public final String blurb;
@@ -23,7 +24,7 @@ public enum CoreType {
     }
 
     public boolean supportsMods() {
-        return this == FABRIC;
+        return this == FABRIC || this == FORGE;
     }
 
     public static CoreType parse(String name) {
@@ -31,6 +32,18 @@ public enum CoreType {
             return valueOf(name);
         } catch (Exception e) {
             return VANILLA;
+        }
+    }
+
+    /** 与 parse 不同：未知名称返回 null，便于把「未知核心」当作错误而不是悄悄当成 Vanilla。 */
+    public static CoreType fromName(String name) {
+        if (name == null) {
+            return null;
+        }
+        try {
+            return valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (Exception e) {
+            return null;
         }
     }
 }
